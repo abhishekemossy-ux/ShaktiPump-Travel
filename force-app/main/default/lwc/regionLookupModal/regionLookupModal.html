@@ -1,0 +1,97 @@
+<template>
+    <template if:true={isOpen}>
+        <div class="modal-overlay">
+            <div class="modal-container">
+
+                <!-- Header -->
+                <div class="modal-header">
+                    <span>Select Region</span>
+                    <lightning-button-icon
+                        icon-name="utility:close"
+                        onclick={handleClose}
+                        variant="bare"
+                        alternative-text="Close">
+                    </lightning-button-icon>
+                </div>
+
+                <!-- 3 Filters -->
+                <div class="modal-filters">
+                    <div class="filter-group">
+                        <label>Country</label>
+                        <select class="filter-select" onchange={handleCountryChange}>
+                            <template for:each={countryOptions} for:item="opt">
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            </template>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label>State / Region</label>
+                        <select class="filter-select" onchange={handleStateChange}>
+                            <template for:each={stateOptions} for:item="opt">
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            </template>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label>District</label>
+                        <select class="filter-select" onchange={handleCityChange}>
+                            <template for:each={cityOptions} for:item="opt">
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            </template>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Results Table -->
+                <div class="modal-body">
+                    <p class="table-label">Matching Locations</p>
+                    <table class="location-table">
+                        <thead>
+                            <tr>
+                                <th>Code</th>
+                                <th>Name</th>
+                                <th>State</th>
+                                <th>City</th>
+                                <th>Grade</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template for:each={locationRecords} for:item="loc">
+                                <tr key={loc.Region_Code__c}
+                                    onclick={handleRowClick}
+                                    data-code={loc.Region_Code__c}
+                                    data-name={loc.Town_Name__c}
+                                    data-grade={loc.Grade__c}
+                                    class={loc.rowClass}>
+                                    <td>{loc.Region_Code__c}</td>
+                                    <td>{loc.Town_Name__c}</td>
+                                    <td>{loc.State_Name__c}</td>
+                                    <td>{loc.City_Name__c}</td>
+                                    <td>
+                                        <span class={loc.gradeClass}>
+                                            {loc.Grade__c}
+                                        </span>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Footer -->
+                <div class="modal-footer">
+                    <lightning-button
+                        label="Cancel"
+                        onclick={handleClose}>
+                    </lightning-button>
+                    <lightning-button
+                        label="Select"
+                        variant="brand"
+                        onclick={handleSelect}>
+                    </lightning-button>
+                </div>
+
+            </div>
+        </div>
+    </template>
+</template>
