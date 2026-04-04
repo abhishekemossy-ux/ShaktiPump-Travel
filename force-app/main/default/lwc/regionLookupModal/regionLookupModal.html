@@ -14,19 +14,12 @@
                     </lightning-button-icon>
                 </div>
 
-                <!-- 3 Filters -->
+                <!-- 3 Filters: State + District + Tehsil -->
                 <div class="modal-filters">
-                    <div class="filter-group">
-                        <label>Country</label>
-                        <select class="filter-select" onchange={handleCountryChange}>
-                            <template for:each={countryOptions} for:item="opt">
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                            </template>
-                        </select>
-                    </div>
                     <div class="filter-group">
                         <label>State / Region</label>
                         <select class="filter-select" onchange={handleStateChange}>
+                            <option value="">-- Select State --</option>
                             <template for:each={stateOptions} for:item="opt">
                                 <option key={opt.value} value={opt.value}>{opt.label}</option>
                             </template>
@@ -34,8 +27,18 @@
                     </div>
                     <div class="filter-group">
                         <label>District</label>
-                        <select class="filter-select" onchange={handleCityChange}>
-                            <template for:each={cityOptions} for:item="opt">
+                        <select class="filter-select" onchange={handleDistrictChange}>
+                            <option value="">-- Select District --</option>
+                            <template for:each={districtOptions} for:item="opt">
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            </template>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label>Tehsil</label>
+                        <select class="filter-select" onchange={handleTehsilChange}>
+                            <option value="">-- Select Tehsil --</option>
+                            <template for:each={tehsilOptions} for:item="opt">
                                 <option key={opt.value} value={opt.value}>{opt.label}</option>
                             </template>
                         </select>

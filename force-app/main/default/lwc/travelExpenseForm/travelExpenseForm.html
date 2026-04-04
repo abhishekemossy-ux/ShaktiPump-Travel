@@ -96,7 +96,8 @@
             <!-- SCROLL SECTION: line items scroll naturally -->
             <div class="scroll-section">
                 <c-travel-expense-lines
-                    country={country}
+                    is-india={isIndia}
+                    country-id={country}
                     onlinesready={handleLinesReady}>
                 </c-travel-expense-lines>
             </div>

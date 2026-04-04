@@ -110,8 +110,10 @@
                                         <input type="text"
                                             class="region-input"
                                             value={line.regionCode}
-                                            readonly/>
-                                        <button class="lookup-icon"
+                                            data-field="regionCode"
+                                            data-sno={line.sNo}
+                                            onchange={handleLineChange}/>
+                                        <button type="button" class="lookup-icon"
                                             data-sno={line.sNo}
                                             onclick={handleRegionLookup}
                                             title="Search Region">
@@ -193,6 +195,7 @@
     <!-- Region Lookup Modal -->
     <c-region-lookup-modal
         is-open={isModalOpen}
+        country-id={countryId}
         onregionselected={handleRegionSelected}
         onclose={handleModalClose}>
     </c-region-lookup-modal>

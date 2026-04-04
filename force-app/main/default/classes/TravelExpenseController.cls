@@ -3,19 +3,28 @@ public with sharing class TravelExpenseController {
     // ─── Save Header + Lines together ───
     @AuraEnabled
     public static String saveTravelExpense(
-        Travel_Expense__c header,
+        String startDateTime,
+        String endDateTime,
+        String countryId,
+        String location,
+        String costCenter,
+        Boolean companyPaid,
         List<Travel_Expense_Line__c> lines
     ) {
         try {
-            // Save header first
-            upsert header;
+            Travel_Expense__c header = new Travel_Expense__c(
+                Start_Date_Time__c = DateTime.valueOf(startDateTime.replace('T', ' ') + ':00'),
+                End_Date_Time__c   = DateTime.valueOf(endDateTime.replace('T', ' ') + ':00'),
+                CountryR__c        = countryId,
+                Location__c        = location,
+                Cost_Center__c     = costCenter,
+                Company_Paid__c    = companyPaid
+            );
+            insert header;
 
-            // Link all lines to header
-            for(Travel_Expense_Line__c line : lines) {
+            for (Travel_Expense_Line__c line : lines) {
                 line.Travel_Expense__c = header.Id;
             }
-
-            // Save all lines
             upsert lines;
 
             return header.Id;
@@ -25,72 +34,47 @@ public with sharing class TravelExpenseController {
         }
     }
 
-    // ─── Get distinct Countries ───
+    // ─── Get Countries from Country__c object ───
     @AuraEnabled(cacheable=true)
-    public static List<String> getCountries() {
-        Set<String> countries = new Set<String>();
-        for(Travel_Location_Master__c loc : [
-            SELECT Country_Code__c 
-            FROM Travel_Location_Master__c
-        ]) {
-            countries.add(loc.Country_Code__c);
-        }
-        return new List<String>(countries);
-    }
-
-    // ─── Get distinct States by Country ───
-    @AuraEnabled(cacheable=true)
-    public static List<String> getStates(String countryCode) {
-        Set<String> states = new Set<String>();
-        for(Travel_Location_Master__c loc : [
-            SELECT State_Name__c 
-            FROM Travel_Location_Master__c
-            WHERE Country_Code__c = :countryCode
-        ]) {
-            states.add(loc.State_Name__c);
-        }
-        return new List<String>(states);
-    }
-
-    // ─── Get distinct Cities by Country + State ───
-    @AuraEnabled(cacheable=true)
-    public static List<String> getCities(
-        String countryCode, 
-        String stateName
-    ) {
-        Set<String> cities = new Set<String>();
-        for(Travel_Location_Master__c loc : [
-            SELECT City_Name__c 
-            FROM Travel_Location_Master__c
-            WHERE Country_Code__c = :countryCode
-            AND State_Name__c = :stateName
-        ]) {
-            cities.add(loc.City_Name__c);
-        }
-        return new List<String>(cities);
-    }
-
-    // ─── Get filtered Location rows for table ───
-    @AuraEnabled(cacheable=true)
-    public static List<Travel_Location_Master__c> getLocations(
-        String countryCode,
-        String stateName,
-        String cityName
-    ) {
+    public static List<Country__c> getCountries() {
         return [
-            SELECT 
-                Region_Code__c,
-                Town_Name__c,
-                State_Code__c,
-                State_Name__c,
-                City_Code__c,
-                City_Name__c,
-                Grade__c
-            FROM Travel_Location_Master__c
-            WHERE Country_Code__c = :countryCode
-            AND State_Name__c = :stateName
-            AND City_Name__c = :cityName
-            ORDER BY Town_Name__c ASC
+            SELECT Id, Name, Show_Region__c
+            FROM Country__c
+            ORDER BY Name ASC
+        ];
+    }
+
+    // ─── Get States by Country Id ───
+    @AuraEnabled(cacheable=true)
+    public static List<State__c> getStates(String countryId) {
+        return [
+            SELECT Id, Name, State_Code__c
+            FROM State__c
+            WHERE Country__c = :countryId
+            ORDER BY Name ASC
+        ];
+    }
+
+    // ─── Get Districts by State Id ───
+    @AuraEnabled(cacheable=true)
+    public static List<District__c> getDistricts(String stateId) {
+        return [
+            SELECT Id, Name, District_Code__c, State__c, State__r.Name
+            FROM District__c
+            WHERE State__c = :stateId
+            ORDER BY Name ASC
+        ];
+    }
+
+    // ─── Get Tehsils by District Id ───
+    @AuraEnabled(cacheable=true)
+    public static List<Tehsils__c> getTehsils(String districtId) {
+        return [
+            SELECT Id, Name, Region_Code__c, Grade__c, City_Name__c,
+                   Tehsil_Code__c, District__r.Name, District__r.State__r.Name
+            FROM Tehsils__c
+            WHERE District__c = :districtId
+            ORDER BY Name ASC
         ];
     }
 
@@ -102,7 +86,7 @@ public with sharing class TravelExpenseController {
                 Id, Name,
                 Start_Date_Time__c,
                 End_Date_Time__c,
-                Country__c,
+                CountryR__c,
                 Location__c,
                 Cost_Center__c,
                 Company_Paid__c

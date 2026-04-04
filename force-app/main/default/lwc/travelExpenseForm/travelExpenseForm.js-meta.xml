@@ -6,10 +6,6 @@
     <description>Travel Expense Entry Form for Domestic Travel</description>
     <targets>
         <target>lightning__AppPage</target>
-        <target>lightning__HomePage</target>
         <target>lightning__Tab</target>
-        <target>lightning__RecordAction</target>
-        <target>lightningCommunity__Page</target>
-        <target>lightningCommunity__Default</target>
     </targets>
 </LightningComponentBundle>

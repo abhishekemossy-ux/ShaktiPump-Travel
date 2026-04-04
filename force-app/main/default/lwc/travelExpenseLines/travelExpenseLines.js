@@ -13,10 +13,11 @@ export default class TravelExpenseLines extends LightningElement {
     @track visibleLines = [];
     @track pageSize = 10;
 
-    @api country;
+    @api isIndia;
+    @api countryId;
 
     get showRegion() {
-        return this.country === 'IN' || (this.country || '').toLowerCase().includes('india');
+        return this.isIndia === true;
     }
 
     recordTypeId;
@@ -111,7 +112,8 @@ export default class TravelExpenseLines extends LightningElement {
 
     // Open region modal for a line
     handleRegionLookup(event) {
-        this.activeLineNo = event.target.dataset.sno;
+        event.currentTarget.blur();
+        this.activeLineNo = event.currentTarget.dataset.sno;
         this.isModalOpen = true;
     }
 
@@ -132,6 +134,7 @@ export default class TravelExpenseLines extends LightningElement {
         });
         this.visibleLines = this.lines.slice(0, this.pageSize);
         this.isModalOpen = false;
+        this.activeLineNo = null;
     }
 
     handleModalClose() {
