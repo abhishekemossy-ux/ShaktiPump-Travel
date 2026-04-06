@@ -21,6 +21,8 @@ export default class TravelExpenseLines extends LightningElement {
 
     @api isIndia;
     @api countryId;
+    @api startDate;
+    @api endDate;
 
     get showRegion() {
         return this.isIndia === true;
@@ -77,6 +79,44 @@ export default class TravelExpenseLines extends LightningElement {
             billCount: 0
         }));
         this.visibleLines = this.lines.slice(0, this.pageSize);
+    }
+
+    // Validate line dates against parent date range
+    @api
+    validateLineDates() {
+        if (!this.startDate || !this.endDate) return null;
+        const parentStart = new Date(this.startDate);
+        const parentEnd = new Date(this.endDate);
+        const parentStartDate = new Date(parentStart.getFullYear(), parentStart.getMonth(), parentStart.getDate());
+        const parentEndDate = new Date(parentEnd.getFullYear(), parentEnd.getMonth(), parentEnd.getDate(), 23, 59, 59);
+
+        for (const line of this.lines) {
+            if (!line.fromDate && !line.toDate) continue;
+            if (line.fromDate) {
+                const from = new Date(line.fromDate);
+                if (from < parentStartDate) {
+                    return `Line ${line.sNo}: From Date (${line.fromDate}) is before the travel Start Date.`;
+                }
+                if (from > parentEndDate) {
+                    return `Line ${line.sNo}: From Date (${line.fromDate}) is after the travel End Date.`;
+                }
+            }
+            if (line.toDate) {
+                const to = new Date(line.toDate);
+                if (to > parentEndDate) {
+                    return `Line ${line.sNo}: To Date (${line.toDate}) is after the travel End Date.`;
+                }
+                if (to < parentStartDate) {
+                    return `Line ${line.sNo}: To Date (${line.toDate}) is before the travel Start Date.`;
+                }
+            }
+            if (line.fromDate && line.toDate) {
+                if (new Date(line.fromDate) > new Date(line.toDate)) {
+                    return `Line ${line.sNo}: From Date cannot be after To Date.`;
+                }
+            }
+        }
+        return null;
     }
 
     handleShowChange(event) {

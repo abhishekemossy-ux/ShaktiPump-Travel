@@ -123,6 +123,14 @@ export default class TravelExpenseForm extends LightningElement {
                 return;
             }
 
+            // Validate line dates against parent date range
+            const dateError = linesComp.validateLineDates();
+            if (dateError) {
+                this.showErrorMsg(dateError);
+                this.isSaving = false;
+                return;
+            }
+
             const result = await saveTravelExpense({
                 startDateTime: this.startDateTime,
                 endDateTime: this.endDateTime,
