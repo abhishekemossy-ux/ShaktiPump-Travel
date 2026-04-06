@@ -4,6 +4,7 @@ import TRAVEL_LINE_OBJECT from '@salesforce/schema/Travel_Expense_Line__c';
 import EXPENSE_TYPE_FIELD from '@salesforce/schema/Travel_Expense_Line__c.Expense_Type__c';
 import CURRENCY_FIELD from '@salesforce/schema/Travel_Expense_Line__c.Currency__c';
 import TAX_CODE_FIELD from '@salesforce/schema/Travel_Expense_Line__c.Tax_Code__c';
+import saveBillAttachment from '@salesforce/apex/TravelExpenseController.saveBillAttachment';
 
 export default class TravelExpenseLines extends LightningElement {
 
@@ -12,6 +13,11 @@ export default class TravelExpenseLines extends LightningElement {
     @track activeLineNo = null;
     @track visibleLines = [];
     @track pageSize = 10;
+    lineBills = {};
+
+    get isMobile() {
+        return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    }
 
     @api isIndia;
     @api countryId;
@@ -67,7 +73,8 @@ export default class TravelExpenseLines extends LightningElement {
             sapErrorMessage: null,
             rowClass: 'line-row',
             amountClass: 'td-input',
-            gradeClass: ''
+            gradeClass: '',
+            billCount: 0
         }));
         this.visibleLines = this.lines.slice(0, this.pageSize);
     }
@@ -81,6 +88,8 @@ export default class TravelExpenseLines extends LightningElement {
     @api
     getLines() {
         return this.lines.map(line => ({
+            sNo: line.sNo,
+            Name: line.sNo,
             Id: line.sfId,
             Expense_Type__c: line.expenseType,
             Amount__c: line.amount,
@@ -135,6 +144,90 @@ export default class TravelExpenseLines extends LightningElement {
         this.visibleLines = this.lines.slice(0, this.pageSize);
         this.isModalOpen = false;
         this.activeLineNo = null;
+    }
+
+    handleAttachClick(event) {
+        const sNo = event.currentTarget.dataset.sno;
+        const input = this.template.querySelector(
+            `input[data-type="attach"][data-sno="${sNo}"]`
+        );
+        if (input) input.click();
+    }
+
+    handleCaptureClick(event) {
+        if (!this.isMobile) {
+            // On desktop open file picker instead since camera capture is mobile only
+            const sNo = event.currentTarget.dataset.sno;
+            const input = this.template.querySelector(
+                `input[data-type="attach"][data-sno="${sNo}"]`
+            );
+            if (input) input.click();
+            return;
+        }
+        const sNo = event.currentTarget.dataset.sno;
+        const input = this.template.querySelector(
+            `input[data-type="capture"][data-sno="${sNo}"]`
+        );
+        if (input) input.click();
+    }
+
+    handleBillAttach(event) {
+        this.processBillFiles(event);
+    }
+
+    handleBillCapture(event) {
+        this.processBillFiles(event);
+    }
+
+    processBillFiles(event) {
+        const sNo = event.target.dataset.sno;
+        const files = Array.from(event.target.files);
+        if (!files.length) return;
+        if (!this.lineBills[sNo]) this.lineBills[sNo] = [];
+        this.lineBills[sNo] = [...this.lineBills[sNo], ...files];
+        this.lines = this.lines.map(line => {
+            if (line.sNo === sNo) {
+                return { ...line, billCount: this.lineBills[sNo].length };
+            }
+            return line;
+        });
+        this.visibleLines = this.lines.slice(0, this.pageSize);
+    }
+
+    @api
+    getBills() {
+        return this.lineBills;
+    }
+
+    // Called by parent after save to upload all pending bills
+    @api
+    async uploadPendingBills(savedLines) {
+        const uploads = [];
+        for (const sNo of Object.keys(this.lineBills)) {
+            const savedLine = savedLines.find(l => l.sNo === sNo);
+            if (!savedLine || !savedLine.Id) continue;
+            for (const file of this.lineBills[sNo]) {
+                uploads.push(this.uploadFile(file, savedLine.Id));
+            }
+        }
+        await Promise.all(uploads);
+    }
+
+    uploadFile(file, recordId) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const base64 = reader.result.split(',')[1];
+                saveBillAttachment({
+                    recordId,
+                    fileName: file.name,
+                    base64Data: base64,
+                    contentType: file.type
+                }).then(resolve).catch(reject);
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+        });
     }
 
     handleModalClose() {

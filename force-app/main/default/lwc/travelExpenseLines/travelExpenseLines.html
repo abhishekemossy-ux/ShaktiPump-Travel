@@ -40,6 +40,7 @@
                         <th>Description</th>
                         <th>Location</th>
                         <th>GSTIN No</th>
+                        <th>Bill</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -182,6 +183,41 @@
                                     data-field="gstinNo"
                                     data-sno={line.sNo}
                                     onchange={handleLineChange}/>
+                            </td>
+
+                            <!-- Bill Attachment / Capture -->
+                            <td>
+                                <div class="bill-wrap">
+                                    <!-- Attach file -->
+                                    <button type="button" class="bill-btn" title="Attach Bill"
+                                        data-sno={line.sNo}
+                                        onclick={handleAttachClick}>
+                                        <lightning-icon icon-name="utility:attach" size="xx-small"></lightning-icon>
+                                    </button>
+                                    <input type="file"
+                                        class="file-input-hidden"
+                                        accept="image/*,.pdf"
+                                        data-sno={line.sNo}
+                                        data-type="attach"
+                                        onchange={handleBillAttach}/>
+                                    <!-- Capture from camera -->
+                                    <button type="button" class="bill-btn" title="Capture Bill"
+                                        data-sno={line.sNo}
+                                        onclick={handleCaptureClick}>
+                                        <lightning-icon icon-name="utility:photo" size="xx-small"></lightning-icon>
+                                    </button>
+                                    <input type="file"
+                                        class="file-input-hidden"
+                                        accept="image/*"
+                                        capture="environment"
+                                        data-sno={line.sNo}
+                                        data-type="capture"
+                                        onchange={handleBillCapture}/>
+                                    <!-- Show count if files attached -->
+                                    <template if:true={line.billCount}>
+                                        <span class="bill-count">{line.billCount}</span>
+                                    </template>
+                                </div>
                             </td>
 
                         </tr>

@@ -19,6 +19,7 @@ export default class TravelExpenseForm extends LightningElement {
     @track showError = false;
     @track errorMessage = '';
     @track expenseNumber = '';
+    @track expenseId = null;
 
     recordTypeId;
     countryOptions = [];
@@ -122,7 +123,7 @@ export default class TravelExpenseForm extends LightningElement {
                 return;
             }
 
-            const expenseId = await saveTravelExpense({
+            const result = await saveTravelExpense({
                 startDateTime: this.startDateTime,
                 endDateTime: this.endDateTime,
                 countryId: this.country,
@@ -131,7 +132,16 @@ export default class TravelExpenseForm extends LightningElement {
                 companyPaid: this.companyPaid,
                 lines: filledLines
             });
-            this.expenseNumber = 'EXP-' + expenseId.slice(-4);
+            this.expenseId = result.headerId;
+            this.expenseNumber = 'EXP-' + result.headerId.slice(-4);
+
+            // Upload any pending bill attachments per line
+            const savedLines = filledLines.map(l => ({
+                sNo: l.sNo,
+                Id: result[l.Name]
+            }));
+            await linesComp.uploadPendingBills(savedLines);
+
             this.showSuccess = true;
             setTimeout(() => { this.showSuccess = false; }, 4000);
 

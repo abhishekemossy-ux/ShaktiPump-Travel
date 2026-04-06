@@ -2,7 +2,7 @@ public with sharing class TravelExpenseController {
 
     // ─── Save Header + Lines together ───
     @AuraEnabled
-    public static String saveTravelExpense(
+    public static Map<String, String> saveTravelExpense(
         String startDateTime,
         String endDateTime,
         String countryId,
@@ -27,7 +27,13 @@ public with sharing class TravelExpenseController {
             }
             upsert lines;
 
-            return header.Id;
+            // Return header Id + line sNo->Id map for bill uploads
+            Map<String, String> result = new Map<String, String>();
+            result.put('headerId', header.Id);
+            for (Travel_Expense_Line__c line : lines) {
+                result.put(line.Name, line.Id);
+            }
+            return result;
 
         } catch(Exception e) {
             throw new AuraHandledException(e.getMessage());
@@ -76,6 +82,28 @@ public with sharing class TravelExpenseController {
             WHERE District__c = :districtId
             ORDER BY Name ASC
         ];
+    }
+
+    // ─── Save bill attachment linked to a record ───
+    @AuraEnabled
+    public static void saveBillAttachment(
+        String recordId,
+        String fileName,
+        String base64Data,
+        String contentType
+    ) {
+        try {
+            ContentVersion cv = new ContentVersion(
+                Title           = fileName,
+                PathOnClient    = fileName,
+                VersionData     = EncodingUtil.base64Decode(base64Data),
+                FirstPublishLocationId = recordId,
+                ContentLocation = 'S'
+            );
+            insert cv;
+        } catch(Exception e) {
+            throw new AuraHandledException(e.getMessage());
+        }
     }
 
     // ─── Get existing expense with lines ───

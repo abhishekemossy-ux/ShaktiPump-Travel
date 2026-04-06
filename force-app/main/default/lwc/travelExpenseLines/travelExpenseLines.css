@@ -127,3 +127,44 @@ td {
     .td-select, .td-input { height: 24px; font-size: 10px; }
     .table-top { font-size: 11px; }
 }
+
+.bill-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.bill-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    background: #f3f3f3;
+    border: 1px solid #dddbda;
+    border-radius: 4px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.bill-btn:hover {
+    background: #e0e0e0;
+}
+
+.file-input-hidden {
+    display: none;
+}
+
+.bill-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    background: #0070d2;
+    color: #fff;
+    border-radius: 8px;
+    font-size: 9px;
+    font-weight: 600;
+    padding: 0 4px;
+}
