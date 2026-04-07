@@ -1,7 +1,7 @@
 <template>
     <div class="lines-container">
 
-        <!-- Table Header -->
+        <!-- Table Top Bar -->
         <div class="table-top">
             <span class="table-label">
                 Show
@@ -12,13 +12,18 @@
                 </select>
                 entries
             </span>
-            <div class="search-wrap">
-                Search:
-                <lightning-input
-                    type="search"
-                    variant="label-hidden"
-                    onchange={handleSearch}>
-                </lightning-input>
+            <div class="table-top-right">
+                <div class="search-wrap">
+                    Search:
+                    <lightning-input type="search" variant="label-hidden" onchange={handleSearch}>
+                    </lightning-input>
+                </div>
+                <template if:false={isLocked}>
+                    <button type="button" class="add-line-btn" onclick={handleAddLine}>
+                        <lightning-icon icon-name="utility:add" size="xx-small"></lightning-icon>
+                        Add Line
+                    </button>
+                </template>
             </div>
         </div>
 
@@ -41,185 +46,80 @@
                         <th>Location</th>
                         <th>GSTIN No</th>
                         <th>Bill</th>
+                        <template if:false={isLocked}>
+                            <th>Actions</th>
+                        </template>
                     </tr>
                 </thead>
                 <tbody>
                     <template for:each={visibleLines} for:item="line">
                         <tr key={line.sNo} class={line.rowClass}>
-
-                            <!-- S.No -->
                             <td class="sno">{line.sNo}</td>
-
-                            <!-- Expense Type -->
-                            <td>
-                                <select class="td-select"
-                                    data-field="expenseType"
-                                    data-sno={line.sNo}
-                                    onchange={handleLineChange}>
-                                    <option value="">-- Select --</option>
-                                    <template for:each={expenseTypeOptions} for:item="opt">
-                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                    </template>
-                                </select>
-                            </td>
-
-                            <!-- Amount -->
-                            <td>
-                                <input type="number"
-                                    class={line.amountClass}
-                                    value={line.amount}
-                                    data-field="amount"
-                                    data-sno={line.sNo}
-                                    onchange={handleLineChange}/>
-                                <template if:true={line.hasError}>
-                                    <p class="error-msg">
-                                        {line.sapErrorMessage}
-                                    </p>
-                                </template>
-                            </td>
-
-                            <!-- Currency -->
-                            <td>
-                                <select class="td-select"
-                                    data-field="currency"
-                                    data-sno={line.sNo}
-                                    onchange={handleLineChange}>
-                                    <option value="">-- Select --</option>
-                                    <template for:each={currencyOptions} for:item="opt">
-                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                    </template>
-                                </select>
-                            </td>
-
-                            <!-- Tax Code -->
-                            <td>
-                                <select class="td-select"
-                                    data-field="taxCode"
-                                    data-sno={line.sNo}
-                                    onchange={handleLineChange}>
-                                    <option value="">-- Select --</option>
-                                    <template for:each={taxCodeOptions} for:item="opt">
-                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                    </template>
-                                </select>
-                            </td>
-
-                            <!-- Region with lookup icon -->
+                            <td>{line.expenseTypeLabel}</td>
+                            <td>{line.amount}</td>
+                            <td>{line.currency}</td>
+                            <td>{line.taxCode}</td>
                             <template if:true={showRegion}>
                                 <td>
-                                    <div class="region-wrap">
-                                        <input type="text"
-                                            class="region-input"
-                                            value={line.regionCode}
-                                            data-field="regionCode"
-                                            data-sno={line.sNo}
-                                            onchange={handleLineChange}/>
-                                        <button type="button" class="lookup-icon"
-                                            data-sno={line.sNo}
-                                            onclick={handleRegionLookup}
-                                            title="Search Region">
-                                            <lightning-icon
-                                                icon-name="utility:search"
-                                                size="xx-small">
-                                            </lightning-icon>
-                                        </button>
-                                    </div>
-                                    <template if:true={line.townName}>
-                                        <p class="region-tag">
-                                            {line.townName}
-                                            <span class={line.gradeClass}>
-                                                Grade {line.grade}
-                                            </span>
-                                        </p>
+                                    <template if:true={line.regionCode}>
+                                        <span>{line.regionCode}</span>
+                                        <template if:true={line.townName}>
+                                            <p class="region-tag">
+                                                {line.townName}
+                                                <span class={line.gradeClass}>Grade {line.grade}</span>
+                                            </p>
+                                        </template>
                                     </template>
                                 </td>
                             </template>
-
-                            <!-- From Date -->
-                            <td>
-                                <input type="date"
-                                    class="td-input"
-                                    value={line.fromDate}
-                                    data-field="fromDate"
-                                    data-sno={line.sNo}
-                                    onchange={handleLineChange}/>
-                            </td>
-
-                            <!-- To Date -->
-                            <td>
-                                <input type="date"
-                                    class="td-input"
-                                    value={line.toDate}
-                                    data-field="toDate"
-                                    data-sno={line.sNo}
-                                    onchange={handleLineChange}/>
-                            </td>
-
-                            <!-- Description -->
-                            <td>
-                                <input type="text"
-                                    class="td-input"
-                                    value={line.description}
-                                    data-field="description"
-                                    data-sno={line.sNo}
-                                    onchange={handleLineChange}/>
-                            </td>
-
-                            <!-- Location -->
-                            <td>
-                                <input type="text"
-                                    class="td-input"
-                                    value={line.location}
-                                    data-field="location"
-                                    data-sno={line.sNo}
-                                    onchange={handleLineChange}/>
-                            </td>
-
-                            <!-- GSTIN -->
-                            <td>
-                                <input type="text"
-                                    class="td-input"
-                                    value={line.gstinNo}
-                                    data-field="gstinNo"
-                                    data-sno={line.sNo}
-                                    onchange={handleLineChange}/>
-                            </td>
-
-                            <!-- Bill Attachment / Capture -->
+                            <td>{line.fromDate}</td>
+                            <td>{line.toDate}</td>
+                            <td>{line.description}</td>
+                            <td>{line.location}</td>
+                            <td>{line.gstinNo}</td>
                             <td>
                                 <div class="bill-wrap">
-                                    <!-- Attach file -->
                                     <button type="button" class="bill-btn" title="Attach Bill"
-                                        data-sno={line.sNo}
-                                        onclick={handleAttachClick}>
+                                        data-sno={line.sNo} onclick={handleAttachClick}>
                                         <lightning-icon icon-name="utility:attach" size="xx-small"></lightning-icon>
                                     </button>
-                                    <input type="file"
-                                        class="file-input-hidden"
-                                        accept="image/*,.pdf"
-                                        data-sno={line.sNo}
-                                        data-type="attach"
-                                        onchange={handleBillAttach}/>
-                                    <!-- Capture from camera -->
+                                    <input type="file" class="file-input-hidden"
+                                        accept="image/*,.pdf" data-sno={line.sNo}
+                                        data-type="attach" onchange={handleBillAttach}/>
                                     <button type="button" class="bill-btn" title="Capture Bill"
-                                        data-sno={line.sNo}
-                                        onclick={handleCaptureClick}>
+                                        data-sno={line.sNo} onclick={handleCaptureClick}>
                                         <lightning-icon icon-name="utility:photo" size="xx-small"></lightning-icon>
                                     </button>
-                                    <input type="file"
-                                        class="file-input-hidden"
-                                        accept="image/*"
-                                        capture="environment"
-                                        data-sno={line.sNo}
-                                        data-type="capture"
+                                    <input type="file" class="file-input-hidden"
+                                        accept="image/*" capture="environment"
+                                        data-sno={line.sNo} data-type="capture"
                                         onchange={handleBillCapture}/>
-                                    <!-- Show count if files attached -->
                                     <template if:true={line.billCount}>
                                         <span class="bill-count">{line.billCount}</span>
                                     </template>
                                 </div>
                             </td>
-
+                            <template if:false={isLocked}>
+                                <td>
+                                    <div class="action-btns">
+                                        <button type="button" class="edit-btn"
+                                            data-sno={line.sNo} onclick={handleEditLine}
+                                            title="Edit">
+                                            <lightning-icon icon-name="utility:edit" size="xx-small"></lightning-icon>
+                                        </button>
+                                        <button type="button" class="delete-btn"
+                                            data-sno={line.sNo} onclick={handleDeleteLine}
+                                            title="Delete">
+                                            <lightning-icon icon-name="utility:delete" size="xx-small"></lightning-icon>
+                                        </button>
+                                    </div>
+                                </td>
+                            </template>
+                        </tr>
+                    </template>
+                    <template if:false={visibleLines.length}>
+                        <tr>
+                            <td colspan="13" class="empty-row">No lines added yet. Click "+ Add Line" to start.</td>
                         </tr>
                     </template>
                 </tbody>
@@ -227,6 +127,219 @@
         </div>
 
     </div>
+
+    <!-- Add Line Modal -->
+    <template if:true={isAddLineOpen}>
+        <div class="add-modal-overlay">
+            <div class="add-modal-container">
+                <div class="add-modal-header">
+                    <span>Add Expense Line</span>
+                    <lightning-button-icon icon-name="utility:close" variant="bare"
+                        alternative-text="Close" onclick={handleCloseAddLine}>
+                    </lightning-button-icon>
+                </div>
+                <div class="add-modal-body">
+                    <div class="add-modal-grid">
+                        <div class="field-group">
+                            <label>Expense Type <span class="req">*</span></label>
+                            <select class="modal-select" data-field="expenseType" onchange={handleModalFieldChange}>
+                                <option value="">-- Select --</option>
+                                <template for:each={expenseTypeOptions} for:item="opt">
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                </template>
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>Amount <span class="req">*</span></label>
+                            <input type="number" class="modal-input" data-field="amount"
+                                value={newLine.amount} onchange={handleModalFieldChange}/>
+                        </div>
+                        <div class="field-group">
+                            <label>Currency <span class="req">*</span></label>
+                            <select class="modal-select" data-field="currency" onchange={handleModalFieldChange}>
+                                <option value="">-- Select --</option>
+                                <template for:each={currencyOptions} for:item="opt">
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                </template>
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>Tax Code</label>
+                            <select class="modal-select" data-field="taxCode" onchange={handleModalFieldChange}>
+                                <option value="">-- Select --</option>
+                                <template for:each={taxCodeOptions} for:item="opt">
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                </template>
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>From Date <span class="req">*</span></label>
+                            <input type="date" class="modal-input" data-field="fromDate"
+                                value={newLine.fromDate} onchange={handleModalFieldChange}/>
+                        </div>
+                        <div class="field-group">
+                            <label>To Date <span class="req">*</span></label>
+                            <input type="date" class="modal-input" data-field="toDate"
+                                value={newLine.toDate} onchange={handleModalFieldChange}/>
+                        </div>
+                        <div class="field-group">
+                            <label>Description</label>
+                            <input type="text" class="modal-input" data-field="description"
+                                value={newLine.description} onchange={handleModalFieldChange}/>
+                        </div>
+                        <div class="field-group">
+                            <label>Location</label>
+                            <input type="text" class="modal-input" data-field="location"
+                                value={newLine.location} onchange={handleModalFieldChange}/>
+                        </div>
+                        <div class="field-group">
+                            <label>GSTIN No</label>
+                            <input type="text" class="modal-input" data-field="gstinNo"
+                                value={newLine.gstinNo} onchange={handleModalFieldChange}/>
+                        </div>
+                        <template if:true={showRegion}>
+                            <div class="field-group">
+                                <label>Region</label>
+                                <div class="region-wrap">
+                                    <input type="text" class="modal-input region-input"
+                                        value={newLine.regionCode} data-field="regionCode"
+                                        onchange={handleModalFieldChange}/>
+                                    <button type="button" class="lookup-icon"
+                                        onclick={handleModalRegionLookup} title="Search Region">
+                                        <lightning-icon icon-name="utility:search" size="xx-small"></lightning-icon>
+                                    </button>
+                                </div>
+                                <template if:true={newLine.townName}>
+                                    <p class="region-tag">{newLine.townName}
+                                        <span class={newLine.gradeClass}>Grade {newLine.grade}</span>
+                                    </p>
+                                </template>
+                            </div>
+                        </template>
+                        <div class="field-group">
+                            <label>Bill</label>
+                            <div class="bill-wrap">
+                                <button type="button" class="bill-btn" title="Attach Bill" onclick={handleModalAttachClick}>
+                                    <lightning-icon icon-name="utility:attach" size="xx-small"></lightning-icon>
+                                </button>
+                                <input type="file" class="file-input-hidden modal-attach"
+                                    accept="image/*,.pdf" data-type="modal-attach" onchange={handleModalBillFile}/>
+                                <button type="button" class="bill-btn" title="Capture Bill" onclick={handleModalCaptureClick}>
+                                    <lightning-icon icon-name="utility:photo" size="xx-small"></lightning-icon>
+                                </button>
+                                <input type="file" class="file-input-hidden modal-capture"
+                                    accept="image/*" capture="environment" data-type="modal-capture"
+                                    onchange={handleModalBillFile}/>
+                                <template if:true={newLine.billFile}>
+                                    <span class="bill-count">1</span>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                    <template if:true={addLineError}>
+                        <p class="add-line-error">{addLineError}</p>
+                    </template>
+                </div>
+                <div class="add-modal-footer">
+                    <lightning-button label="Cancel" onclick={handleCloseAddLine}></lightning-button>
+                    <lightning-button label="Save Line" variant="brand"
+                        disabled={isSavingLine} onclick={handleSaveLine}>
+                    </lightning-button>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Edit Line Modal -->
+    <template if:true={isEditLineOpen}>
+        <div class="add-modal-overlay">
+            <div class="add-modal-container">
+                <div class="add-modal-header">
+                    <span>Edit Expense Line</span>
+                    <lightning-button-icon icon-name="utility:close" variant="bare"
+                        alternative-text="Close" onclick={handleCloseEditLine}>
+                    </lightning-button-icon>
+                </div>
+                <div class="add-modal-body">
+                    <div class="add-modal-grid">
+                        <div class="field-group">
+                            <label>Expense Type <span class="req">*</span></label>
+                            <select class="modal-select" data-field="expenseType" onchange={handleEditFieldChange}>
+                                <option value="">-- Select --</option>
+                                <template for:each={expenseTypeOptions} for:item="opt">
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                </template>
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>Amount <span class="req">*</span></label>
+                            <input type="number" class="modal-input" data-field="amount"
+                                value={editLine.amount} onchange={handleEditFieldChange}/>
+                        </div>
+                        <div class="field-group">
+                            <label>Currency <span class="req">*</span></label>
+                            <select class="modal-select" data-field="currency" onchange={handleEditFieldChange}>
+                                <option value="">-- Select --</option>
+                                <template for:each={currencyOptions} for:item="opt">
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                </template>
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>Tax Code</label>
+                            <select class="modal-select" data-field="taxCode" onchange={handleEditFieldChange}>
+                                <option value="">-- Select --</option>
+                                <template for:each={taxCodeOptions} for:item="opt">
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                </template>
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>From Date <span class="req">*</span></label>
+                            <input type="date" class="modal-input" data-field="fromDate"
+                                value={editLine.fromDate} onchange={handleEditFieldChange}/>
+                        </div>
+                        <div class="field-group">
+                            <label>To Date <span class="req">*</span></label>
+                            <input type="date" class="modal-input" data-field="toDate"
+                                value={editLine.toDate} onchange={handleEditFieldChange}/>
+                        </div>
+                        <div class="field-group">
+                            <label>Description</label>
+                            <input type="text" class="modal-input" data-field="description"
+                                value={editLine.description} onchange={handleEditFieldChange}/>
+                        </div>
+                        <div class="field-group">
+                            <label>Location</label>
+                            <input type="text" class="modal-input" data-field="location"
+                                value={editLine.location} onchange={handleEditFieldChange}/>
+                        </div>
+                        <div class="field-group">
+                            <label>GSTIN No</label>
+                            <input type="text" class="modal-input" data-field="gstinNo"
+                                value={editLine.gstinNo} onchange={handleEditFieldChange}/>
+                        </div>
+                        <template if:true={showRegion}>
+                            <div class="field-group">
+                                <label>Region</label>
+                                <input type="text" class="modal-input" data-field="regionCode"
+                                    value={editLine.regionCode} onchange={handleEditFieldChange}/>
+                            </div>
+                        </template>
+                    </div>
+                    <template if:true={addLineError}>
+                        <p class="add-line-error">{addLineError}</p>
+                    </template>
+                </div>
+                <div class="add-modal-footer">
+                    <lightning-button label="Cancel" onclick={handleCloseEditLine}></lightning-button>
+                    <lightning-button label="Update Line" variant="brand"
+                        disabled={isSavingLine} onclick={handleUpdateLine}>
+                    </lightning-button>
+                </div>
+            </div>
+        </div>
+    </template>
 
     <!-- Region Lookup Modal -->
     <c-region-lookup-modal

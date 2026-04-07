@@ -1,32 +1,38 @@
 import { LightningElement, api, track, wire } from 'lwc';
 import { getPicklistValues, getObjectInfo } from 'lightning/uiObjectInfoApi';
+import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import TRAVEL_LINE_OBJECT from '@salesforce/schema/Travel_Expense_Line__c';
 import EXPENSE_TYPE_FIELD from '@salesforce/schema/Travel_Expense_Line__c.Expense_Type__c';
 import CURRENCY_FIELD from '@salesforce/schema/Travel_Expense_Line__c.Currency__c';
 import TAX_CODE_FIELD from '@salesforce/schema/Travel_Expense_Line__c.Tax_Code__c';
 import saveBillAttachment from '@salesforce/apex/TravelExpenseController.saveBillAttachment';
+import saveExpenseLine from '@salesforce/apex/TravelExpenseController.saveExpenseLine';
+import updateExpenseLine from '@salesforce/apex/TravelExpenseController.updateExpenseLine';
+import deleteExpenseLine from '@salesforce/apex/TravelExpenseController.deleteExpenseLine';
 
 export default class TravelExpenseLines extends LightningElement {
 
     @track lines = [];
-    @track isModalOpen = false;
-    @track activeLineNo = null;
     @track visibleLines = [];
     @track pageSize = 10;
-    lineBills = {};
-
-    get isMobile() {
-        return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    }
+    @track isModalOpen = false;
+    @track isAddLineOpen = false;
+    @track isEditLineOpen = false;
+    @track isSavingLine = false;
+    @track addLineError = '';
+    @track newLine = this.emptyLine();
+    @track editLine = null;
 
     @api isIndia;
     @api countryId;
     @api startDate;
     @api endDate;
+    @api expenseId;
+    @api expenseName;
+    @api isLocked = false;
 
-    get showRegion() {
-        return this.isIndia === true;
-    }
+    get showRegion() { return this.isIndia === true; }
+    get isMobile()   { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
 
     recordTypeId;
     expenseTypeOptions = [];
@@ -40,217 +46,312 @@ export default class TravelExpenseLines extends LightningElement {
 
     @wire(getPicklistValues, { recordTypeId: '$recordTypeId', fieldApiName: EXPENSE_TYPE_FIELD })
     wiredExpenseType({ data }) {
-        if (data) this.expenseTypeOptions = data.values.map(v => ({ label: v.label, value: v.value }));
+        if (data) this.expenseTypeOptions = data.values.map(v => ({ label: v.label, value: v.label }));
     }
 
     @wire(getPicklistValues, { recordTypeId: '$recordTypeId', fieldApiName: CURRENCY_FIELD })
     wiredCurrency({ data }) {
-        if (data) this.currencyOptions = data.values.map(v => ({ label: v.label, value: v.value }));
+        if (data) this.currencyOptions = data.values.map(v => ({ label: v.label, value: v.label }));
     }
 
     @wire(getPicklistValues, { recordTypeId: '$recordTypeId', fieldApiName: TAX_CODE_FIELD })
     wiredTaxCode({ data }) {
-        if (data) this.taxCodeOptions = data.values.map(v => ({ label: v.label, value: v.value }));
+        if (data) this.taxCodeOptions = data.values.map(v => ({ label: v.label, value: v.label }));
     }
 
-    // Called by parent to initialize lines
+    emptyLine() {
+        return {
+            expenseType: '', amount: null, currency: '', taxCode: '',
+            regionCode: '', townName: '', grade: '', gradeClass: '',
+            fromDate: null, toDate: null, description: '', location: '',
+            gstinNo: '', billFile: null
+        };
+    }
+
+    // ─── Public API ───
     @api
-    initLines(count = 10) {
-        this.lines = Array.from({ length: count }, (_, i) => ({
-            sNo: String(i + 1).padStart(3, '0'),
-            sfId: null,
-            expenseType: '',
-            amount: null,
-            currency: '',
-            taxCode: '',
-            regionCode: null,
-            townName: null,
-            grade: null,
-            fromDate: null,
-            toDate: null,
-            description: null,
-            location: null,
-            gstinNo: null,
-            hasError: false,
-            sapErrorMessage: null,
-            rowClass: 'line-row',
-            amountClass: 'td-input',
-            gradeClass: '',
-            billCount: 0
+    initLines() {
+        this.lines = [];
+        this.visibleLines = [];
+    }
+
+    @api
+    loadLines(savedLines) {
+        this.lines = savedLines.map((l, i) => ({
+            sNo:              String(i + 1).padStart(3, '0'),
+            sfId:             l.Id,
+            lineName:         l.Name || '',
+            expenseType:      l.Expense_Type__c || '',
+            expenseTypeLabel: l.Expense_Type__c || '',
+            amount:           l.Amount__c || null,
+            currency:         l.Currency__c || '',
+            taxCode:          l.Tax_Code__c || '',
+            regionCode:       l.Region_Code__c || '',
+            townName:         '',
+            grade:            '',
+            gradeClass:       '',
+            fromDate:         l.From_Date__c || '',
+            toDate:           l.To_Date__c || '',
+            description:      l.Description__c || '',
+            location:         l.Location__c || '',
+            gstinNo:          l.GSTIN_No__c || '',
+            hasError:         l.Has_Error__c || false,
+            sapErrorMessage:  l.SAP_Error_Message__c || '',
+            rowClass:         'line-row',
+            billCount:        0
         }));
         this.visibleLines = this.lines.slice(0, this.pageSize);
     }
 
-    // Validate line dates against parent date range
-    @api
-    validateLineDates() {
-        if (!this.startDate || !this.endDate) return null;
-        const parentStart = new Date(this.startDate);
-        const parentEnd = new Date(this.endDate);
-        const parentStartDate = new Date(parentStart.getFullYear(), parentStart.getMonth(), parentStart.getDate());
-        const parentEndDate = new Date(parentEnd.getFullYear(), parentEnd.getMonth(), parentEnd.getDate(), 23, 59, 59);
-
-        for (const line of this.lines) {
-            if (!line.fromDate && !line.toDate) continue;
-            if (line.fromDate) {
-                const from = new Date(line.fromDate);
-                if (from < parentStartDate) {
-                    return `Line ${line.sNo}: From Date (${line.fromDate}) is before the travel Start Date.`;
-                }
-                if (from > parentEndDate) {
-                    return `Line ${line.sNo}: From Date (${line.fromDate}) is after the travel End Date.`;
-                }
-            }
-            if (line.toDate) {
-                const to = new Date(line.toDate);
-                if (to > parentEndDate) {
-                    return `Line ${line.sNo}: To Date (${line.toDate}) is after the travel End Date.`;
-                }
-                if (to < parentStartDate) {
-                    return `Line ${line.sNo}: To Date (${line.toDate}) is before the travel Start Date.`;
-                }
-            }
-            if (line.fromDate && line.toDate) {
-                if (new Date(line.fromDate) > new Date(line.toDate)) {
-                    return `Line ${line.sNo}: From Date cannot be after To Date.`;
-                }
-            }
-        }
-        return null;
-    }
-
-    handleShowChange(event) {
-        this.pageSize = parseInt(event.target.value, 10);
-        this.visibleLines = this.lines.slice(0, this.pageSize);
-    }
-
-    // Called by parent to get lines data for saving
     @api
     getLines() {
-        return this.lines.map(line => ({
-            sNo: line.sNo,
-            Name: line.sNo,
-            Id: line.sfId,
-            Expense_Type__c: line.expenseType,
-            Amount__c: line.amount,
-            Currency__c: line.currency,
-            Tax_Code__c: line.taxCode,
-            Region_Code__c: line.regionCode,
-            From_Date__c: line.fromDate,
-            To_Date__c: line.toDate,
-            Description__c: line.description,
-            Location__c: line.location,
-            GSTIN_No__c: line.gstinNo
-        }));
+        return this.lines.map(l => ({ Id: l.sfId, sNo: l.sNo, Name: l.lineName }));
     }
 
-    // Handle any field change in a line
-    handleLineChange(event) {
-        const sNo = event.target.dataset.sno;
+    // ─── Add Line ───
+    handleAddLine() {
+        if (!this.expenseId) {
+            this.dispatchEvent(new CustomEvent('needsave'));
+            return;
+        }
+        this.newLine = this.emptyLine();
+        this.addLineError = '';
+        this.isAddLineOpen = true;
+    }
+
+    handleCloseAddLine() {
+        this.isAddLineOpen = false;
+        this.addLineError = '';
+    }
+
+    handleModalFieldChange(event) {
         const field = event.target.dataset.field;
-        const value = event.target.value;
-
-        this.lines = this.lines.map(line => {
-            if (line.sNo === sNo) {
-                return { ...line, [field]: value };
-            }
-            return line;
-        });
-        this.visibleLines = this.lines.slice(0, this.pageSize);
+        this.newLine = { ...this.newLine, [field]: event.target.value };
     }
 
-    // Open region modal for a line
-    handleRegionLookup(event) {
-        event.currentTarget.blur();
-        this.activeLineNo = event.currentTarget.dataset.sno;
-        this.isModalOpen = true;
+    async handleSaveLine() {
+        if (!this.validateNewLine()) return;
+        this.isSavingLine = true;
+        this.addLineError = '';
+        try {
+            const lineId = await saveExpenseLine({
+                expenseId:    this.expenseId,
+                expenseName:  this.expenseName || 'EXP',
+                expenseType:  this.newLine.expenseType,
+                amount:       parseFloat(this.newLine.amount),
+                currencyCode: this.newLine.currency,
+                taxCode:      this.newLine.taxCode || null,
+                regionCode:   this.newLine.regionCode || null,
+                fromDate:     this.newLine.fromDate || null,
+                toDate:       this.newLine.toDate || null,
+                description:  this.newLine.description || null,
+                location:     this.newLine.location || null,
+                gstinNo:      this.newLine.gstinNo || null
+            });
+
+            if (this.newLine.billFile) await this.uploadFile(this.newLine.billFile, lineId);
+
+            const expTypeLabel = this.expenseTypeOptions.find(o => o.value === this.newLine.expenseType);
+            this.lines = [...this.lines, {
+                sNo:              String(this.lines.length + 1).padStart(3, '0'),
+                sfId:             lineId,
+                lineName:         `${this.expenseName || 'EXP'}-${this.newLine.expenseType}-${this.newLine.amount}`,
+                expenseType:      this.newLine.expenseType,
+                expenseTypeLabel: expTypeLabel ? expTypeLabel.label : this.newLine.expenseType,
+                amount:           parseFloat(this.newLine.amount),
+                currency:         this.newLine.currency,
+                taxCode:          this.newLine.taxCode,
+                regionCode:       this.newLine.regionCode,
+                townName:         this.newLine.townName,
+                grade:            this.newLine.grade,
+                gradeClass:       this.newLine.gradeClass,
+                fromDate:         this.newLine.fromDate,
+                toDate:           this.newLine.toDate,
+                description:      this.newLine.description,
+                location:         this.newLine.location,
+                gstinNo:          this.newLine.gstinNo,
+                hasError:         false,
+                sapErrorMessage:  '',
+                rowClass:         'line-row',
+                billCount:        this.newLine.billFile ? 1 : 0
+            }];
+            this.visibleLines = this.lines.slice(0, this.pageSize);
+            this.isAddLineOpen = false;
+            this.showToast('Expense Added!', `${this.newLine.expenseType} — ${this.newLine.currency} ${this.newLine.amount} added.`, 'success');
+        } catch (error) {
+            this.addLineError = this.getFriendlyError(error);
+        } finally {
+            this.isSavingLine = false;
+        }
     }
 
-    // Region selected from modal
+    // ─── Edit Line ───
+    handleEditLine(event) {
+        const sNo = event.currentTarget.dataset.sno;
+        const line = this.lines.find(l => l.sNo === sNo);
+        if (!line) return;
+        this.editLine = {
+            sNo: line.sNo, sfId: line.sfId,
+            expenseType: line.expenseType, amount: line.amount,
+            currency: line.currency, taxCode: line.taxCode,
+            regionCode: line.regionCode || '', townName: line.townName || '',
+            grade: line.grade || '', gradeClass: line.gradeClass || '',
+            fromDate: line.fromDate || '', toDate: line.toDate || '',
+            description: line.description || '', location: line.location || '',
+            gstinNo: line.gstinNo || ''
+        };
+        this.addLineError = '';
+        this.isEditLineOpen = true;
+    }
+
+    handleCloseEditLine() {
+        this.isEditLineOpen = false;
+        this.addLineError = '';
+    }
+
+    handleEditFieldChange(event) {
+        const field = event.target.dataset.field;
+        this.editLine = { ...this.editLine, [field]: event.target.value };
+    }
+
+    async handleUpdateLine() {
+        if (!this.validateEditLine()) return;
+        this.isSavingLine = true;
+        this.addLineError = '';
+        try {
+            await updateExpenseLine({
+                lineId:       this.editLine.sfId,
+                expenseType:  this.editLine.expenseType,
+                amount:       parseFloat(this.editLine.amount),
+                currencyCode: this.editLine.currency,
+                taxCode:      this.editLine.taxCode || null,
+                regionCode:   this.editLine.regionCode || null,
+                fromDate:     this.editLine.fromDate || null,
+                toDate:       this.editLine.toDate || null,
+                description:  this.editLine.description || null,
+                location:     this.editLine.location || null,
+                gstinNo:      this.editLine.gstinNo || null
+            });
+            const expTypeLabel = this.expenseTypeOptions.find(o => o.value === this.editLine.expenseType);
+            this.lines = this.lines.map(l => l.sNo === this.editLine.sNo ? {
+                ...l,
+                expenseType:      this.editLine.expenseType,
+                expenseTypeLabel: expTypeLabel ? expTypeLabel.label : this.editLine.expenseType,
+                amount:           parseFloat(this.editLine.amount),
+                currency:         this.editLine.currency,
+                taxCode:          this.editLine.taxCode,
+                regionCode:       this.editLine.regionCode,
+                fromDate:         this.editLine.fromDate,
+                toDate:           this.editLine.toDate,
+                description:      this.editLine.description,
+                location:         this.editLine.location,
+                gstinNo:          this.editLine.gstinNo
+            } : l);
+            this.visibleLines = this.lines.slice(0, this.pageSize);
+            this.isEditLineOpen = false;
+            this.showToast('Updated!', 'Expense line updated successfully.', 'success');
+        } catch (error) {
+            this.addLineError = this.getFriendlyError(error);
+        } finally {
+            this.isSavingLine = false;
+        }
+    }
+
+    // ─── Delete Line ───
+    async handleDeleteLine(event) {
+        const sNo = event.currentTarget.dataset.sno;
+        const line = this.lines.find(l => l.sNo === sNo);
+        if (!line) return;
+        // eslint-disable-next-line no-alert
+        if (!confirm(`Delete this expense?\n\nType: ${line.expenseType}\nAmount: ${line.currency || ''} ${line.amount}\n\nThis cannot be undone.`)) return;
+        try {
+            await deleteExpenseLine({ lineId: line.sfId });
+            this.lines = this.lines.filter(l => l.sNo !== sNo)
+                .map((l, i) => ({ ...l, sNo: String(i + 1).padStart(3, '0') }));
+            this.visibleLines = this.lines.slice(0, this.pageSize);
+            this.showToast('Deleted', 'Expense removed.', 'info');
+        } catch (error) {
+            this.showToast('Delete Failed', this.getFriendlyError(error), 'error');
+        }
+    }
+
+    // ─── Validation ───
+    validateNewLine() {
+        const errors = [];
+        if (!this.newLine.expenseType)                         errors.push('Expense Type is required');
+        if (!this.newLine.amount || this.newLine.amount <= 0)  errors.push('Amount must be greater than zero');
+        if (!this.newLine.currency)                            errors.push('Currency is required');
+        if (!this.newLine.fromDate)                            errors.push('From Date is required');
+        if (!this.newLine.toDate)                              errors.push('To Date is required');
+        if (this.newLine.fromDate && this.newLine.toDate && this.newLine.toDate < this.newLine.fromDate)
+            errors.push('To Date cannot be before From Date');
+        if (errors.length > 0) { this.addLineError = errors.join(' • '); return false; }
+        return true;
+    }
+
+    validateEditLine() {
+        const errors = [];
+        if (!this.editLine.expenseType)                          errors.push('Expense Type is required');
+        if (!this.editLine.amount || this.editLine.amount <= 0)  errors.push('Amount must be greater than zero');
+        if (!this.editLine.currency)                             errors.push('Currency is required');
+        if (!this.editLine.fromDate)                             errors.push('From Date is required');
+        if (!this.editLine.toDate)                               errors.push('To Date is required');
+        if (errors.length > 0) { this.addLineError = errors.join(' • '); return false; }
+        return true;
+    }
+
+    // ─── Region Lookup ───
+    handleModalRegionLookup() { this.isModalOpen = true; }
+
     handleRegionSelected(event) {
         const { regionCode, townName, grade } = event.detail;
-        this.lines = this.lines.map(line => {
-            if (line.sNo === this.activeLineNo) {
-                return {
-                    ...line,
-                    regionCode,
-                    townName,
-                    grade,
-                    gradeClass: this.getGradeClass(grade)
-                };
-            }
-            return line;
-        });
-        this.visibleLines = this.lines.slice(0, this.pageSize);
+        this.newLine = { ...this.newLine, regionCode, townName, grade, gradeClass: this.getGradeClass(grade) };
         this.isModalOpen = false;
-        this.activeLineNo = null;
+    }
+
+    handleModalClose() { this.isModalOpen = false; }
+
+    // ─── Bill Handling ───
+    handleModalAttachClick() {
+        const input = this.template.querySelector('input[data-type="modal-attach"]');
+        if (input) input.click();
+    }
+
+    handleModalCaptureClick() {
+        const type = this.isMobile ? 'modal-capture' : 'modal-attach';
+        const input = this.template.querySelector(`input[data-type="${type}"]`);
+        if (input) input.click();
+    }
+
+    handleModalBillFile(event) {
+        const files = Array.from(event.target.files);
+        if (files.length > 0) this.newLine = { ...this.newLine, billFile: files[0] };
     }
 
     handleAttachClick(event) {
         const sNo = event.currentTarget.dataset.sno;
-        const input = this.template.querySelector(
-            `input[data-type="attach"][data-sno="${sNo}"]`
-        );
+        const input = this.template.querySelector(`input[data-type="attach"][data-sno="${sNo}"]`);
         if (input) input.click();
     }
 
     handleCaptureClick(event) {
-        if (!this.isMobile) {
-            // On desktop open file picker instead since camera capture is mobile only
-            const sNo = event.currentTarget.dataset.sno;
-            const input = this.template.querySelector(
-                `input[data-type="attach"][data-sno="${sNo}"]`
-            );
-            if (input) input.click();
-            return;
-        }
         const sNo = event.currentTarget.dataset.sno;
-        const input = this.template.querySelector(
-            `input[data-type="capture"][data-sno="${sNo}"]`
-        );
+        const type = this.isMobile ? 'capture' : 'attach';
+        const input = this.template.querySelector(`input[data-type="${type}"][data-sno="${sNo}"]`);
         if (input) input.click();
     }
 
-    handleBillAttach(event) {
-        this.processBillFiles(event);
-    }
-
-    handleBillCapture(event) {
-        this.processBillFiles(event);
-    }
+    handleBillAttach(event)  { this.processBillFiles(event); }
+    handleBillCapture(event) { this.processBillFiles(event); }
 
     processBillFiles(event) {
         const sNo = event.target.dataset.sno;
         const files = Array.from(event.target.files);
         if (!files.length) return;
-        if (!this.lineBills[sNo]) this.lineBills[sNo] = [];
-        this.lineBills[sNo] = [...this.lineBills[sNo], ...files];
-        this.lines = this.lines.map(line => {
-            if (line.sNo === sNo) {
-                return { ...line, billCount: this.lineBills[sNo].length };
-            }
-            return line;
-        });
+        const line = this.lines.find(l => l.sNo === sNo);
+        if (line && line.sfId) files.forEach(file => this.uploadFile(file, line.sfId));
+        this.lines = this.lines.map(l => l.sNo === sNo ? { ...l, billCount: (l.billCount || 0) + files.length } : l);
         this.visibleLines = this.lines.slice(0, this.pageSize);
-    }
-
-    @api
-    getBills() {
-        return this.lineBills;
-    }
-
-    // Called by parent after save to upload all pending bills
-    @api
-    async uploadPendingBills(savedLines) {
-        const uploads = [];
-        for (const sNo of Object.keys(this.lineBills)) {
-            const savedLine = savedLines.find(l => l.sNo === sNo);
-            if (!savedLine || !savedLine.Id) continue;
-            for (const file of this.lineBills[sNo]) {
-                uploads.push(this.uploadFile(file, savedLine.Id));
-            }
-        }
-        await Promise.all(uploads);
     }
 
     uploadFile(file, recordId) {
@@ -258,54 +359,56 @@ export default class TravelExpenseLines extends LightningElement {
             const reader = new FileReader();
             reader.onload = () => {
                 const base64 = reader.result.split(',')[1];
-                saveBillAttachment({
-                    recordId,
-                    fileName: file.name,
-                    base64Data: base64,
-                    contentType: file.type
-                }).then(resolve).catch(reject);
+                saveBillAttachment({ recordId, fileName: file.name, base64Data: base64, contentType: file.type })
+                    .then(() => {
+                        this.showToast('Bill Uploaded', `${file.name} attached successfully.`, 'success');
+                        resolve();
+                    })
+                    .catch(error => {
+                        this.showToast('Upload Failed', this.getFriendlyError(error), 'error');
+                        reject(error);
+                    });
             };
             reader.onerror = reject;
             reader.readAsDataURL(file);
         });
     }
 
-    handleModalClose() {
-        this.isModalOpen = false;
+    // ─── Pagination & Search ───
+    handleShowChange(event) {
+        this.pageSize = parseInt(event.target.value, 10);
+        this.visibleLines = this.lines.slice(0, this.pageSize);
     }
 
-    // Search filter
     handleSearch(event) {
         const term = event.target.value.toLowerCase();
+        if (!term) { this.visibleLines = this.lines.slice(0, this.pageSize); return; }
         this.visibleLines = this.lines.filter(line =>
             (line.description || '').toLowerCase().includes(term) ||
-            (line.townName || '').toLowerCase().includes(term) ||
-            (line.regionCode || '').toLowerCase().includes(term)
+            (line.expenseType  || '').toLowerCase().includes(term) ||
+            (line.regionCode   || '').toLowerCase().includes(term)
         );
     }
 
+    // ─── Helpers ───
     getGradeClass(grade) {
         if (grade === 'A') return 'grade-badge grade-a';
+        if (grade === 'B') return 'grade-badge grade-b';
         if (grade === 'C') return 'grade-badge grade-c';
         return 'grade-badge grade-d';
     }
 
-    // Called by parent to show SAP errors
-    @api
-    showErrors(errors) {
-        this.lines = this.lines.map(line => {
-            const err = errors.find(e => e.sNo === line.sNo);
-            if (err) {
-                return {
-                    ...line,
-                    hasError: true,
-                    sapErrorMessage: err.message,
-                    rowClass: 'line-row error-row',
-                    amountClass: 'td-input error-input'
-                };
-            }
-            return { ...line, hasError: false, rowClass: 'line-row' };
-        });
-        this.visibleLines = this.lines.slice(0, this.pageSize);
+    showToast(title, message, variant = 'info') {
+        this.dispatchEvent(new ShowToastEvent({ title, message, variant }));
+    }
+
+    getFriendlyError(error) {
+        const message = error.body?.message || error.message || 'Something went wrong';
+        if (message.includes('FIELD_CUSTOM_VALIDATION_EXCEPTION')) {
+            const parts = message.split(':');
+            return parts[parts.length - 1].trim();
+        }
+        if (message.includes('INSUFFICIENT_ACCESS')) return 'You do not have permission to perform this action.';
+        return message;
     }
 }

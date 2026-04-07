@@ -39,6 +39,100 @@
     padding: 0;
 }
 
+/* ─── Loading ─── */
+.loading-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 16px;
+    gap: 12px;
+}
+
+.loading-text {
+    font-size: 12px;
+    color: #666;
+    margin: 0;
+}
+
+/* ─── Session Banner ─── */
+.session-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    background: #FFF3CD;
+    border: 1px solid #FBBF24;
+    border-radius: 6px;
+    padding: 14px 16px;
+    margin: 16px;
+}
+
+.session-banner-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.session-icon {
+    flex-shrink: 0;
+}
+
+.session-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.session-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #92400E;
+    margin: 0;
+}
+
+.session-detail {
+    font-size: 12px;
+    color: #78350F;
+    margin: 0;
+}
+
+.session-banner-actions {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.session-btn-primary {
+    background: #0070d2;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.session-btn-primary:hover { background: #005fb2; }
+
+.session-btn-neutral {
+    background: #fff;
+    color: #333;
+    border: 1px solid #c9c7c5;
+    border-radius: 4px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.session-btn-neutral:hover { background: #f3f3f3; }
+
+/* ─── Form Sections ─── */
 .static-section {
     background: #fff;
     padding: 16px 16px 0 16px;
@@ -80,6 +174,13 @@
     gap: 8px;
 }
 
+.action-buttons {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
 .field-group {
     display: flex;
     flex-direction: column;
@@ -94,6 +195,7 @@
 
 .req { color: #c23934; }
 
+/* ─── Form Inputs ─── */
 .form-select,
 .form-input {
     -webkit-appearance: none;
@@ -137,6 +239,66 @@
     border-color: #b0adab;
 }
 
+/* ─── Buttons ─── */
+.save-btn,
+.submit-btn,
+.session-start-btn {
+    height: 32px;
+    padding: 0 16px;
+    border: none;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    font-family: 'Salesforce Sans', Arial, sans-serif;
+}
+
+.save-btn {
+    background: #0070d2;
+    color: #fff;
+}
+
+.save-btn:hover:not(:disabled) { background: #005fb2; }
+
+.submit-btn {
+    background: #2e844a;
+    color: #fff;
+}
+
+.submit-btn:hover:not(:disabled) { background: #22633a; }
+
+.session-start-btn {
+    background: #0070d2;
+    color: #fff;
+}
+
+.session-start-btn:hover:not(:disabled) { background: #005fb2; }
+
+.save-btn:disabled,
+.submit-btn:disabled,
+.session-start-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* ─── Status Badge ─── */
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.status-badge.draft {
+    background: #FFF3CD;
+    color: #92400E;
+    border: 1px solid #FBBF24;
+}
+
+/* ─── Toasts ─── */
 .success-toast {
     background: #EAF3DE;
     border: 1px solid #97C459;
@@ -163,15 +325,16 @@
     color: #A32D2D;
 }
 
-/* Tablet */
+/* ─── Tablet ─── */
 @media (max-width: 768px) {
     .form-page { padding: 8px; }
     .header-grid { grid-template-columns: repeat(2, 1fr); }
     .second-row { grid-template-columns: 1fr; }
     .breadcrumb { display: none; }
+    .session-banner { margin: 12px; }
 }
 
-/* Mobile */
+/* ─── Mobile ─── */
 @media (max-width: 480px) {
     .form-page { padding: 4px; }
     .header-grid { grid-template-columns: 1fr; }
@@ -180,7 +343,14 @@
     .scroll-section { padding: 10px; }
     .page-header { padding: 8px 12px; border-radius: 4px 4px 0 0; }
     .actions-row { flex-direction: column; align-items: stretch; }
+    .action-buttons { justify-content: flex-end; }
     .form-input { font-size: 16px; }
     .form-select { font-size: 16px; }
+    .session-banner { margin: 8px; flex-direction: column; align-items: flex-start; }
+    .session-banner-actions { width: 100%; }
+    .session-btn-primary,
+    .session-btn-neutral { flex: 1; text-align: center; }
+    .save-btn,
+    .submit-btn,
+    .session-start-btn { width: 100%; }
 }
-

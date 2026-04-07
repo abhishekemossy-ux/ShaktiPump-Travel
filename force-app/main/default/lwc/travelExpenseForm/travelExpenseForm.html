@@ -5,8 +5,8 @@
         <div class="page-header">
             <span class="header-title">Travel Expenses</span>
             <span class="breadcrumb">
-                Transactions &rsaquo; 
-                Travel Management &rsaquo; 
+                Transactions &rsaquo;
+                Travel Management &rsaquo;
                 Domestic-Travel Expense Entry
             </span>
         </div>
@@ -14,95 +14,163 @@
         <!-- Main Card -->
         <div class="main-card">
 
-            <!-- STATIC SECTION: sticks while scrolling -->
-            <div class="static-section">
+            <!-- LOADING SPINNER -->
+            <template if:true={isLoading}>
+                <div class="loading-wrap">
+                    <lightning-spinner alternative-text="Loading..." size="medium"></lightning-spinner>
+                    <p class="loading-text">Checking for active session...</p>
+                </div>
+            </template>
 
-                <!-- Toasts inside static so they are always visible -->
-                <template if:true={showSuccess}>
-                    <div class="success-toast">
-                        <lightning-icon icon-name="utility:success" size="x-small" variant="success"></lightning-icon>
-                        Record saved! Expense Number: {expenseNumber}
+            <!-- ACTIVE SESSION BANNER -->
+            <template if:true={showSessionBanner}>
+                <div class="session-banner">
+                    <div class="session-banner-left">
+                        <lightning-icon icon-name="utility:clock" size="small" class="session-icon"></lightning-icon>
+                        <div class="session-info">
+                            <p class="session-title">&#9679; Active Session Found</p>
+                            <p class="session-detail">{draftSummary}</p>
+                        </div>
                     </div>
-                </template>
-                <template if:true={showError}>
-                    <div class="error-toast">
-                        <lightning-icon icon-name="utility:error" size="x-small"></lightning-icon>
-                        {errorMessage}
-                    </div>
-                </template>
-
-                <p class="section-title">Travel Expenses</p>
-
-                <!-- Header Fields Row 1 -->
-                <div class="header-grid">
-                    <div class="field-group">
-                        <label>Start Date &amp; Time <span class="req">*</span></label>
-                        <input type="datetime-local" class="form-input"
-                            value={startDateTime}
-                            onchange={handleStartDate} />
-                    </div>
-                    <div class="field-group">
-                        <label>End Date &amp; Time <span class="req">*</span></label>
-                        <input type="datetime-local" class="form-input"
-                            value={endDateTime}
-                            onchange={handleEndDate} />
-                    </div>
-                    <div class="field-group">
-                        <label>Country <span class="req">*</span></label>
-                        <select class="form-select" onchange={handleCountry}>
-                            <option value="">-- Select --</option>
-                            <template for:each={countryOptions} for:item="opt">
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                            </template>
-                        </select>
-                    </div>
-                    <div class="field-group">
-                        <label>Location <span class="req">*</span></label>
-                        <input type="text" class="form-input"
-                            value={location}
-                            onchange={handleLocation} />
+                    <div class="session-banner-actions">
+                        <button type="button" class="session-btn-primary" onclick={handleContinueSession}>
+                            Continue
+                        </button>
+                        <button type="button" class="session-btn-neutral" onclick={handleStartNew}>
+                            Start New
+                        </button>
                     </div>
                 </div>
+            </template>
 
-                <!-- Header Fields Row 2 -->
-                <div class="second-row">
-                    <div class="field-group">
-                        <label>Cost Center <span class="req">*</span></label>
-                        <select class="form-select" onchange={handleCostCenter}>
-                            <option value="">-- Select --</option>
-                            <template for:each={costCenterOptions} for:item="opt">
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+            <!-- FORM — hidden while banner is showing -->
+            <template if:false={showSessionBanner}>
+
+                <div class="static-section">
+
+                    <!-- Toasts -->
+                    <template if:true={showSuccess}>
+                        <div class="success-toast">
+                            <lightning-icon icon-name="utility:success" size="x-small" variant="success"></lightning-icon>
+                            {successMessage}
+                        </div>
+                    </template>
+                    <template if:true={showError}>
+                        <div class="error-toast">
+                            <lightning-icon icon-name="utility:error" size="x-small"></lightning-icon>
+                            {errorMessage}
+                        </div>
+                    </template>
+
+                    <p class="section-title">Travel Expenses</p>
+
+                    <!-- Header Fields Row 1 -->
+                    <div class="header-grid">
+                        <div class="field-group">
+                            <label>Start Date &amp; Time <span class="req">*</span></label>
+                            <input type="datetime-local" class="form-input"
+                                value={startDateTime}
+                                disabled={isLocked}
+                                onchange={handleStartDate} />
+                        </div>
+                        <div class="field-group">
+                            <label>End Date &amp; Time <span class="req">*</span></label>
+                            <input type="datetime-local" class="form-input"
+                                value={endDateTime}
+                                disabled={isLocked}
+                                onchange={handleEndDate} />
+                        </div>
+                        <div class="field-group">
+                            <label>Country <span class="req">*</span></label>
+                            <template if:true={showSelects}>
+                                <select class="form-select" data-id="country" disabled={isLocked} onchange={handleCountry}>
+                                    <option value="">-- Select --</option>
+                                    <template for:each={countryOptions} for:item="opt">
+                                        <option key={opt.value} value={opt.value}
+                                            selected={opt.isSelected}>{opt.label}</option>
+                                    </template>
+                                </select>
                             </template>
-                        </select>
+                        </div>
+                        <div class="field-group">
+                            <label>Location <span class="req">*</span></label>
+                            <input type="text" class="form-input"
+                                value={location}
+                                disabled={isLocked}
+                                onchange={handleLocation} />
+                        </div>
                     </div>
-                    <div class="actions-row">
-                        <lightning-input
-                            type="checkbox"
-                            label="Please claim all expenses paid by the company, if any."
-                            checked={companyPaid}
-                            onchange={handleCompanyPaid}>
-                        </lightning-input>
-                        <lightning-button
-                            label="Save"
-                            variant="brand"
-                            onclick={handleSave}
-                            disabled={isSaving}>
-                        </lightning-button>
+
+                    <!-- Header Fields Row 2 -->
+                    <div class="second-row">
+                        <div class="field-group">
+                            <label>Cost Center <span class="req">*</span></label>
+                            <template if:true={showSelects}>
+                                <select class="form-select" data-id="costCenter" disabled={isLocked} onchange={handleCostCenter}>
+                                    <option value="">-- Select --</option>
+                                    <template for:each={costCenterOptions} for:item="opt">
+                                        <option key={opt.value} value={opt.value}
+                                            selected={opt.isSelected}>{opt.label}</option>
+                                    </template>
+                                </select>
+                            </template>
+                        </div>
+                        <div class="actions-row">
+                            <lightning-input
+                                type="checkbox"
+                                label="Please claim all expenses paid by the company, if any."
+                                checked={companyPaid}
+                                disabled={isLocked}
+                                onchange={handleCompanyPaid}>
+                            </lightning-input>
+                            <div class="action-buttons">
+                                <!-- New form: Start Journey button -->
+                                <template if:true={isNew}>
+                                    <button type="button" class="session-start-btn"
+                                        onclick={handleStartSession}
+                                        disabled={isLoading}>
+                                        Start Journey
+                                    </button>
+                                </template>
+                                <!-- Draft: status badge + Submit -->
+                                <template if:true={isDraft}>
+                                    <span class="status-badge draft">&#9679; Draft</span>
+                                    <button type="button" class="submit-btn"
+                                        onclick={handleSubmit}
+                                        disabled={isLoading}>
+                                        Submit
+                                    </button>
+                                </template>
+                                <!-- Save: visible when not Draft -->
+                                <template if:false={isDraft}>
+                                    <button type="button" class="save-btn"
+                                        onclick={handleSave}
+                                        disabled={isLoading}>
+                                        Save
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
                     </div>
+
+                </div><!-- end static-section -->
+
+                <!-- SCROLL SECTION -->
+                <div class="scroll-section">
+                    <c-travel-expense-lines
+                        is-india={isIndia}
+                        country-id={country}
+                        start-date={startDateTime}
+                        end-date={endDateTime}
+                        expense-id={expenseId}
+                        expense-name={expenseNumber}
+                        is-locked={isLocked}
+                        onneedsave={handleNeedSave}
+                        onlinesready={handleLinesReady}>
+                    </c-travel-expense-lines>
                 </div>
 
-            </div><!-- end static-section -->
-
-            <!-- SCROLL SECTION: line items -->
-            <div class="scroll-section">
-                <c-travel-expense-lines
-                    is-india={isIndia}
-                    country-id={country}
-                    start-date={startDateTime}
-                    end-date={endDateTime}
-                    onlinesready={handleLinesReady}>
-                </c-travel-expense-lines>
-            </div>
+            </template><!-- end form -->
 
         </div>
     </div>
