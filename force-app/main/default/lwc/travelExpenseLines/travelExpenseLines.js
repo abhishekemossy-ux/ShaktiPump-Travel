@@ -9,6 +9,10 @@ import saveBillAttachment from '@salesforce/apex/TravelExpenseController.saveBil
 import saveExpenseLine from '@salesforce/apex/TravelExpenseController.saveExpenseLine';
 import updateExpenseLine from '@salesforce/apex/TravelExpenseController.updateExpenseLine';
 import deleteExpenseLine from '@salesforce/apex/TravelExpenseController.deleteExpenseLine';
+import getOCRToken from '@salesforce/apex/OCRController.getOCRToken';
+import digitizeDocument from '@salesforce/apex/OCRController.digitizeDocument';
+import pollDigitizationResult from '@salesforce/apex/OCRController.pollDigitizationResult';
+import extractFields from '@salesforce/apex/OCRController.extractFields';
 
 export default class TravelExpenseLines extends LightningElement {
 
@@ -19,6 +23,7 @@ export default class TravelExpenseLines extends LightningElement {
     @track isAddLineOpen = false;
     @track isEditLineOpen = false;
     @track isSavingLine = false;
+    @track isOcrProcessing = false;
     @track addLineError = '';
     @track newLine = this.emptyLine();
     @track editLine = null;
@@ -34,6 +39,12 @@ export default class TravelExpenseLines extends LightningElement {
     get showRegion()    { return this.isIndia === true; }
     get isMobile()      { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
     get savingMessage() { return this.newLine && this.newLine.billFile ? 'Uploading bill, please wait...' : 'Saving...'; }
+    get isProcessing()  { return this.isSavingLine || this.isOcrProcessing; }
+    get processingMessage() {
+        if (this.isOcrProcessing) return 'Reading bill, extracting data...';
+        if (this.newLine && this.newLine.billFile) return 'Uploading bill, please wait...';
+        return 'Saving...';
+    }
 
     recordTypeId;
     expenseTypeOptions = [];
@@ -326,7 +337,85 @@ export default class TravelExpenseLines extends LightningElement {
 
     handleModalBillFile(event) {
         const files = Array.from(event.target.files);
-        if (files.length > 0) this.newLine = { ...this.newLine, billFile: files[0] };
+        if (!files.length) return;
+        const file = files[0];
+        this.newLine = { ...this.newLine, billFile: file };
+        this.runOCR(file);
+    }
+
+    async runOCR(file) {
+        this.isOcrProcessing = true;
+        this.addLineError = '';
+        try {
+            const base64 = await this.readFileAsBase64(file);
+
+            // Step 1: Get token
+            const token = await getOCRToken();
+
+            // Step 2: Digitize
+            const documentId = await digitizeDocument({
+                base64Data:  base64,
+                contentType: file.type,
+                token:       token
+            });
+
+            // Step 3: Poll until Succeeded (max 12 retries, ~24 seconds)
+            let documentText = null;
+            for (let i = 0; i < 12; i++) {
+                // eslint-disable-next-line no-await-in-loop
+                const pollResult = await pollDigitizationResult({
+                    documentId: documentId,
+                    token:      token
+                });
+                if (pollResult.status === 'Succeeded') {
+                    documentText = pollResult.documentText;
+                    break;
+                }
+                if (pollResult.status === 'Failed') break;
+                // Still processing — wait 2 seconds before retry
+                // eslint-disable-next-line no-await-in-loop
+                await new Promise(resolve => setTimeout(resolve, 2000));
+            }
+
+            if (!documentText) {
+                this.showToast('Bill Attached', 'Could not read bill automatically. Please fill fields manually.', 'info');
+                return;
+            }
+
+            // Step 4: Extract fields
+            const result = await extractFields({
+                documentId:       documentId,
+                documentTextJson: documentText,
+                token:            token
+            });
+
+            // Auto-fill only empty fields
+            let updated = { ...this.newLine };
+            if (result.amount && !updated.amount)   updated.amount   = result.amount;
+            if (result.date   && !updated.fromDate) updated.fromDate = result.date;
+            if (result.date   && !updated.toDate)   updated.toDate   = result.date;
+            if (result.gstin  && !updated.gstinNo)  updated.gstinNo  = result.gstin;
+            this.newLine = updated;
+
+            if (result.amount || result.date || result.gstin) {
+                this.showToast('Bill Scanned!', 'Data extracted. Please verify before saving.', 'success');
+            } else {
+                this.showToast('Bill Attached', 'No data extracted. Please fill fields manually.', 'info');
+            }
+        } catch (e) {
+            this.showToast('Bill Attached', 'Auto-fill failed: ' + (e.body?.message || e.message || 'Unknown error'), 'warning');
+        } finally {
+            this.isOcrProcessing = false;
+        }
+    }
+
+    readFileAsBase64(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result.split(',')[1]);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+        });
     }
 
     handleAttachClick(event) {

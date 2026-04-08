@@ -131,11 +131,11 @@
     <!-- Add Line Modal -->
     <template if:true={isAddLineOpen}>
         <div class="add-modal-overlay">
-            <!-- Saving Spinner -->
-            <template if:true={isSavingLine}>
+            <!-- Saving / OCR Spinner -->
+            <template if:true={isProcessing}>
                 <div class="saving-spinner-wrap">
-                    <lightning-spinner alternative-text="Saving..." size="medium"></lightning-spinner>
-                    <p class="saving-text">{savingMessage}</p>
+                    <lightning-spinner alternative-text="Processing..." size="medium"></lightning-spinner>
+                    <p class="saving-text">{processingMessage}</p>
                 </div>
             </template>
             <div class="add-modal-container">
