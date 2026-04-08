@@ -31,8 +31,9 @@ export default class TravelExpenseLines extends LightningElement {
     @api expenseName;
     @api isLocked = false;
 
-    get showRegion() { return this.isIndia === true; }
-    get isMobile()   { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
+    get showRegion()    { return this.isIndia === true; }
+    get isMobile()      { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
+    get savingMessage() { return this.newLine && this.newLine.billFile ? 'Uploading bill, please wait...' : 'Saving...'; }
 
     recordTypeId;
     expenseTypeOptions = [];

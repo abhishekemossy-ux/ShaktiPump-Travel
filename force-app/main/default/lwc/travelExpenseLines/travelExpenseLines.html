@@ -20,7 +20,7 @@
                 </div>
                 <template if:false={isLocked}>
                     <button type="button" class="add-line-btn" onclick={handleAddLine}>
-                        <lightning-icon icon-name="utility:add" size="xx-small"></lightning-icon>
+                        <span class="add-icon">&#43;</span>
                         Add Line
                     </button>
                 </template>
@@ -131,6 +131,13 @@
     <!-- Add Line Modal -->
     <template if:true={isAddLineOpen}>
         <div class="add-modal-overlay">
+            <!-- Saving Spinner -->
+            <template if:true={isSavingLine}>
+                <div class="saving-spinner-wrap">
+                    <lightning-spinner alternative-text="Saving..." size="medium"></lightning-spinner>
+                    <p class="saving-text">{savingMessage}</p>
+                </div>
+            </template>
             <div class="add-modal-container">
                 <div class="add-modal-header">
                     <span>Add Expense Line</span>

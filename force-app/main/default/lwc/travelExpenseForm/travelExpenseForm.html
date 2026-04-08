@@ -132,7 +132,7 @@
                                         Start Journey
                                     </button>
                                 </template>
-                                <!-- Draft: status badge + Submit -->
+                                <!-- Session Draft: status badge + Submit -->
                                 <template if:true={isDraft}>
                                     <span class="status-badge draft">&#9679; Draft</span>
                                     <button type="button" class="submit-btn"
@@ -141,7 +141,7 @@
                                         Submit
                                     </button>
                                 </template>
-                                <!-- Save: visible when not Draft -->
+                                <!-- Save: visible when new OR non-session Draft -->
                                 <template if:false={isDraft}>
                                     <button type="button" class="save-btn"
                                         onclick={handleSave}

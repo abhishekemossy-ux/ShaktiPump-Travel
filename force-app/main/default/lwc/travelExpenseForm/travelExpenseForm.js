@@ -37,9 +37,10 @@ export default class TravelExpenseForm extends LightningElement {
     @track showSelects = true;
     _draftRecord = null;
 
-    get isDraft()  { return this.status === 'Draft'; }
-    get isNew()    { return !this.status; }
-    get isLocked() { return this._isSessionUser && this.status === 'Submitted'; }
+    get isDraft()        { return this.status === 'Draft' && this._isSessionUser; }
+    get isDraftNoSession() { return this.status === 'Draft' && !this._isSessionUser; }
+    get isNew()           { return !this.status; }
+    get isLocked()        { return this._isSessionUser && this.status === 'Submitted'; }
 
     recordTypeId;
     countryOptions = [];
@@ -236,7 +237,7 @@ export default class TravelExpenseForm extends LightningElement {
                 location:      this.location,
                 costCenter:    this.costCenter,
                 companyPaid:   this.companyPaid,
-                status:        'Submitted',
+                status:        alreadySaved ? 'Submitted' : 'Draft',
                 lines:         []
             });
             if (alreadySaved) {
@@ -254,7 +255,7 @@ export default class TravelExpenseForm extends LightningElement {
                 // First save — stay on form so user can add lines
                 this.expenseId     = result.headerId;
                 this.expenseNumber = result.headerName;
-                this.status        = 'Submitted';
+                this.status        = 'Draft';
                 this.isLoading     = false;
                 this.showToast('Saved!', `Expense ${this.expenseNumber} created. Now add your expense lines below.`, 'success');
             }

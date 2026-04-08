@@ -141,6 +141,7 @@
 
 .scroll-section {
     padding: 16px;
+    border-top: 2px solid #e0e0e0;
 }
 
 .section-title {
@@ -336,14 +337,21 @@
 
 /* ─── Mobile ─── */
 @media (max-width: 480px) {
-    .form-page { padding: 4px; }
+    .form-page { padding: 8px; }
     .header-grid { grid-template-columns: 1fr; }
     .second-row { grid-template-columns: 1fr; }
     .static-section { padding: 10px 10px 0 10px; }
     .scroll-section { padding: 10px; }
-    .page-header { padding: 8px 12px; border-radius: 4px 4px 0 0; }
+    .page-header { padding: 8px 12px; border-radius: 8px 8px 0 0; }
+    .main-card { border-radius: 0 0 12px 12px; }
     .actions-row { flex-direction: column; align-items: stretch; }
-    .action-buttons { justify-content: flex-end; }
+    .action-buttons {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        flex-wrap: nowrap;
+    }
     .form-input { font-size: 16px; }
     .form-select { font-size: 16px; }
     .session-banner { margin: 8px; flex-direction: column; align-items: flex-start; }
@@ -351,6 +359,7 @@
     .session-btn-primary,
     .session-btn-neutral { flex: 1; text-align: center; }
     .save-btn,
-    .submit-btn,
     .session-start-btn { width: 100%; }
+    .submit-btn { width: auto; padding: 0 20px; }
+    .status-badge { flex-shrink: 0; white-space: nowrap; }
 }
