@@ -46,6 +46,18 @@ export default class TravelExpenseLines extends LightningElement {
         if (this.newLine && this.newLine.billFile) return 'Uploading bill, please wait...';
         return 'Saving...';
     }
+    get expenseTypeOptionsWithSelected() {
+        const current = this.editLine ? this.editLine.expenseType : (this.newLine ? this.newLine.expenseType : '');
+        return this.expenseTypeOptions.map(o => ({ ...o, isSelected: o.value === current }));
+    }
+    get currencyOptionsWithSelected() {
+        const current = this.editLine ? this.editLine.currency : (this.newLine ? this.newLine.currency : '');
+        return this.currencyOptions.map(o => ({ ...o, isSelected: o.value === current }));
+    }
+    get taxCodeOptionsWithSelected() {
+        const current = this.editLine ? this.editLine.taxCode : (this.newLine ? this.newLine.taxCode : '');
+        return this.taxCodeOptions.map(o => ({ ...o, isSelected: o.value === current }));
+    }
 
     recordTypeId;
     expenseTypeOptions = [];
@@ -397,15 +409,16 @@ export default class TravelExpenseLines extends LightningElement {
 
             // Auto-fill only empty fields
             let updated = { ...this.newLine };
-if (result.amount      && !updated.amount)      updated.amount      = result.amount;
-if (result.date        && !updated.fromDate)    updated.fromDate    = result.date;
-if (result.date        && !updated.toDate)      updated.toDate      = result.date;
-if (result.gstin       && !updated.gstinNo)     updated.gstinNo     = result.gstin;
-if (result.currency    && !updated.currency)    updated.currency    = result.currency;
+if (result.amount)      updated.amount      = result.amount;
+if (result.date)        updated.fromDate    = result.date;
+if (result.date)        updated.toDate      = result.date;
+if (result.gstin)       updated.gstinNo     = result.gstin;
+if (result.currency)    updated.currency    = result.currency;   // always overwrite
+if (result.taxCode)     updated.taxCode     = result.taxCode;    // always overwrite
+if (result.expenseType) updated.expenseType = result.expenseType; // always overwrite
 if (result.description && !updated.description) updated.description = result.description;
 if (result.location    && !updated.location)    updated.location    = result.location;
 if (result.regionCode  && !updated.regionCode)  updated.regionCode  = result.regionCode;
-if (result.expenseType && !updated.expenseType) updated.expenseType = result.expenseType;
 this.newLine = updated;
 
             if (result.amount || result.date || result.gstin) {

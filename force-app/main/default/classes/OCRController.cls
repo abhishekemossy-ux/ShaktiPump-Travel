@@ -247,140 +247,233 @@ public with sharing class OCRController {
     }
 
     // ─── Parse extraction response ───
-   private static Map<String, String> parseExtractionResult(String responseBody) {
-    Map<String, String> result = new Map<String, String>{
-        'amount' => '', 'date' => '', 'gstin' => '',
-        'currency' => '', 'description' => '', 'location' => '',
-        'expenseType' => '', 'regionCode' => ''
-    };
-    try {
-        Map<String,Object> root             = (Map<String,Object>) JSON.deserializeUntyped(responseBody);
-        Map<String,Object> extractionResult = (Map<String,Object>) root.get('extractionResult');
-        if (extractionResult == null) return result;
+    private static Map<String, String> parseExtractionResult(String responseBody) {
+        Map<String, String> result = new Map<String, String>{
+            'amount' => '', 'date' => '', 'gstin' => '', 'taxCode' => '',
+            'currency' => '', 'description' => '', 'location' => '',
+            'expenseType' => '', 'regionCode' => ''
+        };
+        try {
+            Map<String,Object> root             = (Map<String,Object>) JSON.deserializeUntyped(responseBody);
+            Map<String,Object> extractionResult = (Map<String,Object>) root.get('extractionResult');
+            if (extractionResult == null) return result;
 
-        Map<String,Object> resultsDoc = (Map<String,Object>) extractionResult.get('ResultsDocument');
-        if (resultsDoc == null) return result;
+            Map<String,Object> resultsDoc = (Map<String,Object>) extractionResult.get('ResultsDocument');
+            if (resultsDoc == null) return result;
 
-        List<Object> fields = (List<Object>) resultsDoc.get('Fields');
-        if (fields == null) return result;
+            List<Object> fields = (List<Object>) resultsDoc.get('Fields');
+            if (fields == null) return result;
 
-        for (Object fieldObj : fields) {
-            Map<String,Object> field     = (Map<String,Object>) fieldObj;
-            String             fieldName = (String) field.get('FieldName');
-            List<Object>       values    = (List<Object>) field.get('Values');
-            if (values == null || values.isEmpty()) continue;
+            for (Object fieldObj : fields) {
+                Map<String,Object> field     = (Map<String,Object>) fieldObj;
+                String             fieldName = (String) field.get('FieldName');
+                List<Object>       values    = (List<Object>) field.get('Values');
+                if (values == null || values.isEmpty()) continue;
 
-            Map<String,Object> firstVal = (Map<String,Object>) values[0];
-            Object             valueObj = firstVal.get('Value');
-            String             value    = valueObj != null ? String.valueOf(valueObj) : '';
-            if (String.isBlank(value) || value == 'null') continue;
+                Map<String,Object> firstVal = (Map<String,Object>) values[0];
+                Object             valueObj = firstVal.get('Value');
+                String             value    = valueObj != null ? String.valueOf(valueObj) : '';
+                if (String.isBlank(value) || value == 'null') continue;
 
-            System.debug('=== FIELD: ' + fieldName + ' = ' + value);
+                System.debug('=== FIELD: ' + fieldName + ' = ' + value);
 
-            // ── Amount ──
-            if (fieldName == 'Total Amount' || fieldName == 'Invoice Total' || 
-                fieldName == 'Grand Total'  || fieldName == 'Taxable Amount' || 
-                fieldName == 'Grand Total Amount' || fieldName == 'Month Charges') {
-                if (String.isBlank(result.get('amount'))) 
-                    result.put('amount', value.replaceAll('[^0-9.]', ''));
+                // ── Amount ──
+                if (fieldName == 'Total Amount' || fieldName == 'Invoice Total' ||
+                    fieldName == 'Grand Total'  || fieldName == 'Taxable Amount' ||
+                    fieldName == 'Grand Total Amount' || fieldName == 'Month Charges') {
+                    if (String.isBlank(result.get('amount')))
+                        result.put('amount', value.replaceAll('[^0-9.]', ''));
 
-            // ── Date ──
-            } else if (fieldName == 'Invoice Date' || fieldName == 'Date' || 
-                       fieldName == 'Bill Date'    || fieldName == 'Tax Invoice Date') {
-                if (String.isBlank(result.get('date'))) 
-                    result.put('date', formatDate(value));
+                // ── Date ──
+                } else if (fieldName == 'Invoice Date' || fieldName == 'Date' ||
+                           fieldName == 'Bill Date'    || fieldName == 'Tax Invoice Date') {
+                    if (String.isBlank(result.get('date')))
+                        result.put('date', formatDate(value));
 
-            // ── GSTIN ──
-            } else if (fieldName == 'Vendor GSTIN'    || fieldName == 'GSTIN' || 
-                       fieldName == 'Supplier GSTIN'  || fieldName == 'Buyer GSTIN' || 
-                       fieldName == 'Recipient GSTIN') {
-                if (String.isBlank(result.get('gstin'))) 
-                    result.put('gstin', value);
+                // ── GSTIN ──
+                } else if (fieldName == 'Vendor GSTIN'   || fieldName == 'GSTIN' ||
+                           fieldName == 'Supplier GSTIN' || fieldName == 'Buyer GSTIN' ||
+                           fieldName == 'Recipient GSTIN') {
+                    if (String.isBlank(result.get('gstin')))
+                        result.put('gstin', value);
 
-            // ── Currency — default INR if not found ──
-            } else if (fieldName == 'Currency' || fieldName == 'Currency Code') {
-                if (String.isBlank(result.get('currency'))) 
-                    result.put('currency', value);
+                // ── Currency ──
+                } else if (fieldName == 'currency' || fieldName == 'Currency' || fieldName == 'Currency Code') {
+                    result.put('currency', mapCurrency(value));
 
-            // ── Description — item/product details ──
-            } else if (fieldName == 'Description'      || fieldName == 'Item Description' || 
-                       fieldName == 'Goods Description' || fieldName == 'Particulars' || 
-                       fieldName == 'Narration'         || fieldName == 'Product Description' ||
-                       fieldName == 'Services Description') {
-                if (String.isBlank(result.get('description'))) 
-                    result.put('description', value);
+                // ── Tax Code ──
+                } else if (fieldName == 'Tax Type'         || fieldName == 'Tax Code' ||
+           fieldName == 'Tax Code Applied' || fieldName == 'GST Type' ||
+           fieldName == 'Tax Rate'         || fieldName == 'IGST Rate' ||
+           fieldName == 'GST Rate'         || fieldName == 'Tax Amount' ||
+           fieldName == 'IGST Percentage'  || fieldName == 'CGST Percentage' ||
+           fieldName == 'SGST Percentage'  || fieldName == 'GST Percentage') {
+                    if (String.isBlank(result.get('taxCode')))
+                        result.put('taxCode', mapTaxCode(value));
 
-            // ── Location / Vendor Address ──
-            } else if (fieldName == 'Vendor Address' || fieldName == 'Supplier Address' || 
-                       fieldName == 'Billing Address' || fieldName == 'Place of Supply' ||
-                       fieldName == 'Ship To Address' || fieldName == 'Location') {
-                if (String.isBlank(result.get('location'))) 
-                    result.put('location', value);
+                // ── Expense Type ──
+                } else if (fieldName == 'Document Type' || fieldName == 'Invoice Type' ||
+                           fieldName == 'Category'      || fieldName == 'Service Type' ||
+                           fieldName == 'Supply Type'   || fieldName == 'Expense Type') {
+                    if (String.isBlank(result.get('expenseType')))
+                        result.put('expenseType', mapExpenseType(value));
 
-            // ── Region — city/state from vendor address ──
-            } else if (fieldName == 'Vendor City'    || fieldName == 'City' || 
-                       fieldName == 'State'          || fieldName == 'Vendor State' ||
-                       fieldName == 'Place of Supply') {
-                if (String.isBlank(result.get('regionCode'))) 
-                    result.put('regionCode', value);
+                // ── Location — full address string ──
+                } else if (fieldName == 'Vendor Address'  || fieldName == 'Supplier Address' ||
+                           fieldName == 'Billing Address' || fieldName == 'Ship To Address'  ||
+                           fieldName == 'Vendor City'     || fieldName == 'Location'         ||
+                           fieldName == 'Place of Supply' || fieldName == 'Address') {
+                    if (String.isBlank(result.get('location')))
+                        result.put('location', value);
+                    // Also extract pincode for regionCode
+                    if (String.isBlank(result.get('regionCode'))) {
+                        String pincode = mapRegionFromPincode(value);
+                        if (!String.isBlank(pincode)) result.put('regionCode', pincode);
+                    }
 
-            // ── Expense Type — derive from invoice category ──
-            } else if (fieldName == 'Document Type' || fieldName == 'Invoice Type' || 
-                       fieldName == 'Category'      || fieldName == 'Service Type' ||
-                       fieldName == 'Supply Type') {
-                if (String.isBlank(result.get('expenseType'))) 
-                    result.put('expenseType', value);
+                // ── Description ──
+                } else if (fieldName == 'Description'      || fieldName == 'Item Description' ||
+                           fieldName == 'Goods Description' || fieldName == 'Particulars'     ||
+                           fieldName == 'Narration'         || fieldName == 'Product Description' ||
+                           fieldName == 'Services Description') {
+                    if (String.isBlank(result.get('description')))
+                        result.put('description', value);
+                }
             }
-        }
-
-        // ── Defaults ──
-        // Default currency to INR if not extracted
-        if (String.isBlank(result.get('currency'))) {
-            result.put('currency', 'INR');
-        }
-
-        // Build smart description if not extracted
-        if (String.isBlank(result.get('description'))) {
-    String vendorName = '';
-    String docType    = '';
+            // ── Auto-detect Expense Type from all field values if not found ──
+if (String.isBlank(result.get('expenseType'))) {
+    String allValues = '';
     for (Object fieldObj : fields) {
-        Map<String,Object> f2        = (Map<String,Object>) fieldObj;
-        String             fName     = (String) f2.get('FieldName');
-        List<Object>       vals      = (List<Object>) f2.get('Values');
+        Map<String,Object> f2   = (Map<String,Object>) fieldObj;
+        List<Object>       vals = (List<Object>) f2.get('Values');
         if (vals == null || vals.isEmpty()) continue;
         Object vObj = ((Map<String,Object>) vals[0]).get('Value');
         String v    = vObj != null ? String.valueOf(vObj) : '';
-        if (String.isBlank(v) || v == 'null') continue;
-        if (fName == 'Vendor Name' || fName == 'Supplier Name') vendorName = v;
-        if (fName == 'Document Type' || fName == 'Invoice Type') docType = v;
+        if (!String.isBlank(v) && v != 'null') allValues += ' ' + v.toLowerCase();
     }
-    String autoDesc = '';
-    if (!String.isBlank(vendorName)) autoDesc += 'Bill from ' + vendorName;
-    if (!String.isBlank(docType))    autoDesc += (String.isBlank(autoDesc) ? '' : ' - ') + docType;
-    if (!String.isBlank(autoDesc))   result.put('description', autoDesc);
+    String mapped = mapExpenseType(allValues);
+    if (!String.isBlank(mapped)) result.put('expenseType', mapped);
 }
 
-    } catch (Exception e) {
-        System.debug('=== PARSE ERROR: ' + e.getMessage());
-    }
-    return result;
-}
+// ── Default currency to INR ──
+if (String.isBlank(result.get('currency'))) result.put('currency', 'Indian Rupee');
 
-    // ─── Write log to OCR_Log__c ───
+            // ── Default currency to INR ──
+            if (String.isBlank(result.get('currency'))) result.put('currency', 'Indian Rupee');
+
+            // ── Auto-build description from vendor name if not extracted ──
+            if (String.isBlank(result.get('description'))) {
+                String vendorName = '';
+                String docType    = '';
+                for (Object fieldObj : fields) {
+                    Map<String,Object> f2   = (Map<String,Object>) fieldObj;
+                    String             fName = (String) f2.get('FieldName');
+                    List<Object>       vals  = (List<Object>) f2.get('Values');
+                    if (vals == null || vals.isEmpty()) continue;
+                    Object vObj = ((Map<String,Object>) vals[0]).get('Value');
+                    String v    = vObj != null ? String.valueOf(vObj) : '';
+                    if (String.isBlank(v) || v == 'null') continue;
+                    if (fName == 'Vendor Name' || fName == 'Supplier Name') vendorName = v;
+                    if (fName == 'Document Type' || fName == 'Invoice Type') docType = v;
+                }
+                String autoDesc = '';
+                if (!String.isBlank(vendorName)) autoDesc += 'Bill from ' + vendorName;
+                if (!String.isBlank(docType))    autoDesc += (String.isBlank(autoDesc) ? '' : ' - ') + docType;
+                if (!String.isBlank(autoDesc))   result.put('description', autoDesc);
+            }
+
+        } catch (Exception e) {
+            System.debug('=== PARSE ERROR: ' + e.getMessage());
+        }
+        return result;
+    }
+
     private static String formatDate(String rawDate) {
         if (String.isBlank(rawDate)) return '';
         try {
             String d = rawDate.trim().split('T')[0]; // strip time if ISO
-            // Handle DD/MM/YYYY -> YYYY-MM-DD
-            if (d.contains('/')) {
-                List<String> parts = d.split('/');
-                if (parts.size() == 3) {
+            // DD/MM/YYYY or DD-MM-YYYY -> YYYY-MM-DD
+            String sep = d.contains('/') ? '/' : (d.contains('-') ? '-' : null);
+            if (sep != null) {
+                List<String> parts = d.split(sep == '-' ? '-' : '/');
+                if (parts.size() == 3 && parts[0].length() <= 2) {
                     return parts[2] + '-' + parts[1].leftPad(2, '0') + '-' + parts[0].leftPad(2, '0');
                 }
             }
             return d;
         } catch (Exception e) { return ''; }
     }
+
+    // ── Expense Type Mapping ──
+private static String mapExpenseType(String uipathValue) {
+    if (String.isBlank(uipathValue)) return '';
+    String v = uipathValue.toLowerCase();
+    if (v.contains('flight') || v.contains('airline') || v.contains('air fare') || v.contains('airfare'))
+        return '1007 - Air Fare';
+    if (v.contains('train') || v.contains('rail'))
+        return '1008 - Train';
+    if (v.contains('bus'))
+        return '1009 - Bus';
+    if (v.contains('taxi') || v.contains('cab') || v.contains('uber') || v.contains('auto') || v.contains('rickshaw'))
+        return '1010 - Taxi';
+    if (v.contains('local conveyance') || v.contains('conveyance'))
+        return '1001 - Local Conveyance';
+    if (v.contains('hotel') || v.contains('lodge') || v.contains('lodging') || v.contains('boarding') ||
+        v.contains('accommodation') || v.contains('room') || v.contains('stay'))
+        return '1000 - Lodging / Boarding';
+    if (v.contains('food') || v.contains('meal') || v.contains('restaurant') ||
+        v.contains('dining') || v.contains('cafe') || v.contains('canteen'))
+        return '1006 - Entertainment';
+    if (v.contains('stationery') || v.contains('stationary') || v.contains('office supply'))
+        return '1004 - Stationery Charges';
+    if (v.contains('communication') || v.contains('phone') || v.contains('mobile') || v.contains('internet'))
+        return '1005 - Communication';
+    if (v.contains('logistic') || v.contains('supply') || v.contains('installation') ||
+        v.contains('transport') || v.contains('freight') || v.contains('cargo') || v.contains('courier'))
+        return '1003 - Others';
+    return '';
+}
+
+// ── Currency Mapping by symbol or name ──
+private static String mapCurrency(String uipathValue) {
+    if (String.isBlank(uipathValue)) return 'Indian Rupee'; // default
+    String v = uipathValue.toUpperCase();
+    if (v.contains('₹')      || v.contains('INR') || 
+        v.contains('RS')     || v.contains('RUPEE'))  return 'Indian Rupee';
+    if (v.contains('$')      || v.contains('USD') || 
+        v.contains('DOLLAR'))                          return 'US Dollar';
+    return 'Indian Rupee'; // default to INR
+}
+
+// ── Tax Code Mapping ──
+private static String mapTaxCode(String uipathValue) {
+    if (String.isBlank(uipathValue)) return '';
+    String v = uipathValue.toUpperCase().trim();
+    
+    // Direct number check — UiPath returns just "18" or "5"
+    if (v == '5'  || v == '5.0')  return 'G6 - GST IGST 5%';
+    if (v == '18' || v == '18.0') return 'G1 - GST IGST 18%';
+    
+    // With % sign
+    if (v.contains('5%'))  return 'G6 - GST IGST 5%';
+    if (v.contains('18%')) return 'G1 - GST IGST 18%';
+    
+    // Any GST keyword — default 18%
+    if (v.contains('GST') || v.contains('IGST') || 
+        v.contains('CGST')|| v.contains('SGST') || 
+        v.contains('TAX')) return 'G1 - GST IGST 18%';
+    
+    return 'G1 - GST IGST 18%'; // always default 18%
+}
+// ── Region from Pincode ──
+private static String mapRegionFromPincode(String uipathValue) {
+    if (String.isBlank(uipathValue)) return '';
+    // Extract 6-digit pincode from address string
+    Pattern p = Pattern.compile('\\b[1-9][0-9]{5}\\b');
+    Matcher m = p.matcher(uipathValue);
+    if (m.find()) return m.group();
+    return '';
+}
 
     // ─── Write log to OCR_Log__c ───
     private static void writeLog(String step, Integer statusCode, String response, String documentId) {
