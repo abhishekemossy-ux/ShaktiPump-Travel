@@ -13,7 +13,8 @@ import getOCRToken from '@salesforce/apex/OCRController.getOCRToken';
 import digitizeDocument from '@salesforce/apex/OCRController.digitizeDocument';
 import pollDigitizationResult from '@salesforce/apex/OCRController.pollDigitizationResult';
 import extractFields from '@salesforce/apex/OCRController.extractFields';
-
+import { loadScript } from 'lightning/platformResourceLoader';
+import JSPDF from '@salesforce/resourceUrl/jspdf';
 export default class TravelExpenseLines extends LightningElement {
 
     @track lines = [];
@@ -54,6 +55,10 @@ export default class TravelExpenseLines extends LightningElement {
     @wire(getObjectInfo, { objectApiName: TRAVEL_LINE_OBJECT })
     wiredObjectInfo({ data }) {
         if (data) this.recordTypeId = data.defaultRecordTypeId;
+    }
+
+    connectedCallback() {
+        loadScript(this, JSPDF).catch(e => console.error('jsPDF load failed', e));
     }
 
     @wire(getPicklistValues, { recordTypeId: '$recordTypeId', fieldApiName: EXPENSE_TYPE_FIELD })
@@ -347,7 +352,9 @@ export default class TravelExpenseLines extends LightningElement {
         this.isOcrProcessing = true;
         this.addLineError = '';
         try {
-            const base64 = await this.readFileAsBase64(file);
+            // Convert image to compressed JPEG via canvas before sending
+            // This ensures clean base64, reduces size, and fixes mobile corruption
+            const { base64, contentType } = await this.prepareImage(file);
 
             // Step 1: Get token
             const token = await getOCRToken();
@@ -355,7 +362,7 @@ export default class TravelExpenseLines extends LightningElement {
             // Step 2: Digitize
             const documentId = await digitizeDocument({
                 base64Data:  base64,
-                contentType: file.type,
+                contentType: contentType,
                 token:       token
             });
 
@@ -372,7 +379,6 @@ export default class TravelExpenseLines extends LightningElement {
                     break;
                 }
                 if (pollResult.status === 'Failed') break;
-                // Still processing — wait 2 seconds before retry
                 // eslint-disable-next-line no-await-in-loop
                 await new Promise(resolve => setTimeout(resolve, 2000));
             }
@@ -391,11 +397,16 @@ export default class TravelExpenseLines extends LightningElement {
 
             // Auto-fill only empty fields
             let updated = { ...this.newLine };
-            if (result.amount && !updated.amount)   updated.amount   = result.amount;
-            if (result.date   && !updated.fromDate) updated.fromDate = result.date;
-            if (result.date   && !updated.toDate)   updated.toDate   = result.date;
-            if (result.gstin  && !updated.gstinNo)  updated.gstinNo  = result.gstin;
-            this.newLine = updated;
+if (result.amount      && !updated.amount)      updated.amount      = result.amount;
+if (result.date        && !updated.fromDate)    updated.fromDate    = result.date;
+if (result.date        && !updated.toDate)      updated.toDate      = result.date;
+if (result.gstin       && !updated.gstinNo)     updated.gstinNo     = result.gstin;
+if (result.currency    && !updated.currency)    updated.currency    = result.currency;
+if (result.description && !updated.description) updated.description = result.description;
+if (result.location    && !updated.location)    updated.location    = result.location;
+if (result.regionCode  && !updated.regionCode)  updated.regionCode  = result.regionCode;
+if (result.expenseType && !updated.expenseType) updated.expenseType = result.expenseType;
+this.newLine = updated;
 
             if (result.amount || result.date || result.gstin) {
                 this.showToast('Bill Scanned!', 'Data extracted. Please verify before saving.', 'success');
@@ -409,12 +420,62 @@ export default class TravelExpenseLines extends LightningElement {
         }
     }
 
-    readFileAsBase64(file) {
+    // Convert any image to compressed JPEG via canvas — fixes mobile corruption and reduces size
+    prepareImage(file) {
         return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result.split(',')[1]);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
+            // PDFs go straight through — no canvas conversion needed
+            if (file.type === 'application/pdf') {
+                const reader = new FileReader();
+                reader.onload = () => resolve({
+                    base64:      reader.result.split(',')[1],
+                    contentType: 'application/pdf'
+                });
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+                return;
+            }
+
+            // Images: draw on canvas and export as JPEG at 80% quality
+            const img = new Image();
+            const objectUrl = URL.createObjectURL(file);
+            // In prepareImage, replace the image section with this:
+img.onload = () => {
+    URL.revokeObjectURL(objectUrl);
+    const MAX = 1600;
+    let w = img.width;
+    let h = img.height;
+    if (w > MAX || h > MAX) {
+        if (w > h) { h = Math.round(h * MAX / w); w = MAX; }
+        else       { w = Math.round(w * MAX / h); h = MAX; }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width  = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+
+    // Convert to PDF using jsPDF
+    const imgData = canvas.toDataURL('image/jpeg', 0.8);
+    
+    // A4 size in mm
+    const pdfWidth  = 210;
+    const pdfHeight = Math.round((h / w) * pdfWidth);
+    
+    // eslint-disable-next-line no-undef
+    const pdf = new window.jspdf.jsPDF({
+        orientation: pdfHeight > pdfWidth ? 'portrait' : 'landscape',
+        unit: 'mm',
+        format: [pdfWidth, pdfHeight]
+    });
+    pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+    const pdfBase64 = pdf.output('datauristring').split(',')[1];
+    
+    resolve({
+        base64:      pdfBase64,
+        contentType: 'application/pdf'
+    });
+};
+            img.onerror = reject;
+            img.src = objectUrl;
         });
     }
 

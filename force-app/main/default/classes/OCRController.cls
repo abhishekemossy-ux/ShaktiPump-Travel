@@ -54,60 +54,75 @@ public with sharing class OCRController {
     public static String digitizeDocument(String base64Data, String contentType, String token) {
         String step = 'DIGITIZE';
         try {
-            System.debug('=== OCR DIGITIZE START ===');
-            System.debug('contentType: ' + contentType);
-            System.debug('base64Data length: ' + (base64Data != null ? base64Data.length() : 0));
+            if (String.isBlank(base64Data)) throw new AuraHandledException('base64Data is empty');
+            if (String.isBlank(token))      throw new AuraHandledException('token is empty');
+
+            String cleanBase64 = base64Data.replaceAll('\\s+', '');
+            Blob fileBlob = EncodingUtil.base64Decode(cleanBase64);
 
             String ext      = contentType != null && contentType.contains('pdf') ? 'pdf' :
                               contentType != null && contentType.contains('png') ? 'png' : 'jpg';
             String fileName = 'bill.' + ext;
-            String boundary = 'SFBoundary12345';
+            String boundary = 'Boundary7MA4YWxkTrZu0gW';
+            String CRLF     = '\r\n';
 
-            // Clean base64
-            String cleanBase64 = base64Data.replaceAll('[\r\n\t ]', '');
-            Integer rem = Math.mod(cleanBase64.length(), 4);
-            if (rem == 1) cleanBase64 += 'A==';
-            else if (rem == 2) cleanBase64 += '==';
-            else if (rem == 3) cleanBase64 += '=';
+            String partHeader =
+                '--' + boundary + CRLF +
+                'Content-Disposition: form-data; name="File"; filename="' + fileName + '"' + CRLF +
+                'Content-Type: ' + contentType + CRLF +
+                CRLF;
+            String closingBoundary = CRLF + '--' + boundary + '--' + CRLF;
 
-            // Build header string
-            String headerStr = '--' + boundary + '\r\n' +
-                'Content-Disposition: form-data; name="file"; filename="' + fileName + '"\r\n' +
-                'Content-Type: ' + contentType + '\r\n\r\n';
-            String footerStr = '\r\n--' + boundary + '--\r\n';
+            // Pad header blob to multiple of 3 bytes for clean base64 boundary
+            Blob   headerBlob  = Blob.valueOf(partHeader);
+            Integer headerRem  = Math.mod(headerBlob.size(), 3);
+            if (headerRem != 0) {
+                String spaces = headerRem == 1 ? '  ' : ' ';
+                headerBlob = Blob.valueOf(partHeader + spaces);
+            }
 
-            // KEY FIX: pad header to multiple of 3 bytes so base64 boundary aligns
-            // base64 encodes 3 bytes -> 4 chars. If header is not multiple of 3,
-            // the file bytes shift and corrupt the image.
-            Integer headerLen = headerStr.length();
-            Integer padNeeded = Math.mod(3 - Math.mod(headerLen, 3), 3);
-            String padding = padNeeded == 1 ? ' ' : (padNeeded == 2 ? '  ' : '');
-            String paddedHeader = headerStr + padding;
+            // Pad file blob to multiple of 3 bytes
+            Integer fileRem = Math.mod(fileBlob.size(), 3);
+            String  filePaddedB64;
+            if (fileRem == 0) {
+                filePaddedB64 = EncodingUtil.base64Encode(fileBlob);
+            } else {
+                Integer extraBytes = 3 - fileRem;
+                String  rawB64     = EncodingUtil.base64Encode(fileBlob);
+                Integer charsToRemove = extraBytes == 1 ? 4 : 4;
+                filePaddedB64 = rawB64.left(rawB64.length() - charsToRemove);
+            }
 
-            String headerB64 = EncodingUtil.base64Encode(Blob.valueOf(paddedHeader));
-            String footerB64 = EncodingUtil.base64Encode(Blob.valueOf(footerStr));
+            String headerB64  = EncodingUtil.base64Encode(headerBlob);
+            String closingB64 = EncodingUtil.base64Encode(Blob.valueOf(closingBoundary));
 
-            // Concatenate all as base64 then decode as single blob
-            String combined = headerB64 + cleanBase64 + footerB64;
-            Integer remC = Math.mod(combined.length(), 4);
-            if (remC != 0) combined += '===='.substring(0, 4 - remC);
+            // Strip padding from header (3-byte aligned so no padding expected)
+            headerB64 = headerB64.removeEnd('=').removeEnd('=');
 
-            Blob bodyBlob = EncodingUtil.base64Decode(combined);
-            System.debug('bodyBlob size bytes: ' + bodyBlob.size());
+            String combined = headerB64 + filePaddedB64 + closingB64;
+
+            // Ensure valid base64 length
+            while (Math.mod(combined.length(), 4) != 0) { combined += '='; }
+
+            Blob multipartBody = EncodingUtil.base64Decode(combined);
+
+            System.debug('=== headerBlob size: ' + headerBlob.size());
+            System.debug('=== fileBlob size: ' + fileBlob.size());
+            System.debug('=== multipartBody size: ' + multipartBody.size());
+            System.debug('=== header b64 length: ' + headerB64.length());
+            System.debug('=== file b64 length: ' + cleanBase64.length());
 
             HttpRequest req = new HttpRequest();
             req.setEndpoint(BASE_URL + '/digitization/start?api-version=1.0');
             req.setMethod('POST');
             req.setHeader('Authorization', 'Bearer ' + token);
             req.setHeader('Content-Type', 'multipart/form-data; boundary=' + boundary);
-            req.setBodyAsBlob(bodyBlob);
+            req.setBodyAsBlob(multipartBody);
             req.setTimeout(60000);
 
-            System.debug('Sending HTTP request...');
             HttpResponse res = new Http().send(req);
-            System.debug('Response status: ' + res.getStatusCode());
-            System.debug('Response body: ' + res.getBody());
-
+            System.debug('=== DIGITIZE status: ' + res.getStatusCode());
+            System.debug('=== DIGITIZE body: ' + res.getBody());
             writeLog(step, res.getStatusCode(), res.getBody().left(2000), null);
 
             if (res.getStatusCode() != 202 && res.getStatusCode() != 200) {
@@ -115,16 +130,11 @@ public with sharing class OCRController {
             }
 
             Map<String,Object> result = (Map<String,Object>) JSON.deserializeUntyped(res.getBody());
-            String docId = (String) result.get('documentId');
-            System.debug('documentId: ' + docId);
-            return docId;
+            return (String) result.get('documentId');
 
         } catch (AuraHandledException e) {
-            System.debug('AuraHandledException in DIGITIZE: ' + e.getMessage());
             throw e;
         } catch (Exception e) {
-            System.debug('Exception in DIGITIZE: ' + e.getMessage());
-            System.debug('Stack: ' + e.getStackTraceString());
             writeLog(step, 0, e.getMessage() + ' | ' + e.getStackTraceString(), null);
             throw new AuraHandledException('Digitize error: ' + e.getMessage());
         }
@@ -239,7 +249,9 @@ public with sharing class OCRController {
     // ─── Parse extraction response ───
    private static Map<String, String> parseExtractionResult(String responseBody) {
     Map<String, String> result = new Map<String, String>{
-        'amount' => '', 'date' => '', 'gstin' => ''
+        'amount' => '', 'date' => '', 'gstin' => '',
+        'currency' => '', 'description' => '', 'location' => '',
+        'expenseType' => '', 'regionCode' => ''
     };
     try {
         Map<String,Object> root             = (Map<String,Object>) JSON.deserializeUntyped(responseBody);
@@ -263,14 +275,91 @@ public with sharing class OCRController {
             String             value    = valueObj != null ? String.valueOf(valueObj) : '';
             if (String.isBlank(value) || value == 'null') continue;
 
-            if (fieldName == 'Total Amount' || fieldName == 'Invoice Total' || fieldName == 'Grand Total' || fieldName == 'Taxable Amount') {
-                if (String.isBlank(result.get('amount'))) result.put('amount', value.replaceAll('[^0-9.]', ''));
-            } else if (fieldName == 'Invoice Date' || fieldName == 'Date' || fieldName == 'Bill Date' || fieldName == 'Tax Invoice Date') {
-                if (String.isBlank(result.get('date'))) result.put('date', formatDate(value));
-            } else if (fieldName == 'Vendor GSTIN' || fieldName == 'GSTIN' || fieldName == 'Supplier GSTIN' || fieldName == 'Buyer GSTIN' || fieldName == 'Recipient GSTIN') {
-                if (String.isBlank(result.get('gstin'))) result.put('gstin', value);
+            System.debug('=== FIELD: ' + fieldName + ' = ' + value);
+
+            // ── Amount ──
+            if (fieldName == 'Total Amount' || fieldName == 'Invoice Total' || 
+                fieldName == 'Grand Total'  || fieldName == 'Taxable Amount' || 
+                fieldName == 'Grand Total Amount' || fieldName == 'Month Charges') {
+                if (String.isBlank(result.get('amount'))) 
+                    result.put('amount', value.replaceAll('[^0-9.]', ''));
+
+            // ── Date ──
+            } else if (fieldName == 'Invoice Date' || fieldName == 'Date' || 
+                       fieldName == 'Bill Date'    || fieldName == 'Tax Invoice Date') {
+                if (String.isBlank(result.get('date'))) 
+                    result.put('date', formatDate(value));
+
+            // ── GSTIN ──
+            } else if (fieldName == 'Vendor GSTIN'    || fieldName == 'GSTIN' || 
+                       fieldName == 'Supplier GSTIN'  || fieldName == 'Buyer GSTIN' || 
+                       fieldName == 'Recipient GSTIN') {
+                if (String.isBlank(result.get('gstin'))) 
+                    result.put('gstin', value);
+
+            // ── Currency — default INR if not found ──
+            } else if (fieldName == 'Currency' || fieldName == 'Currency Code') {
+                if (String.isBlank(result.get('currency'))) 
+                    result.put('currency', value);
+
+            // ── Description — item/product details ──
+            } else if (fieldName == 'Description'      || fieldName == 'Item Description' || 
+                       fieldName == 'Goods Description' || fieldName == 'Particulars' || 
+                       fieldName == 'Narration'         || fieldName == 'Product Description' ||
+                       fieldName == 'Services Description') {
+                if (String.isBlank(result.get('description'))) 
+                    result.put('description', value);
+
+            // ── Location / Vendor Address ──
+            } else if (fieldName == 'Vendor Address' || fieldName == 'Supplier Address' || 
+                       fieldName == 'Billing Address' || fieldName == 'Place of Supply' ||
+                       fieldName == 'Ship To Address' || fieldName == 'Location') {
+                if (String.isBlank(result.get('location'))) 
+                    result.put('location', value);
+
+            // ── Region — city/state from vendor address ──
+            } else if (fieldName == 'Vendor City'    || fieldName == 'City' || 
+                       fieldName == 'State'          || fieldName == 'Vendor State' ||
+                       fieldName == 'Place of Supply') {
+                if (String.isBlank(result.get('regionCode'))) 
+                    result.put('regionCode', value);
+
+            // ── Expense Type — derive from invoice category ──
+            } else if (fieldName == 'Document Type' || fieldName == 'Invoice Type' || 
+                       fieldName == 'Category'      || fieldName == 'Service Type' ||
+                       fieldName == 'Supply Type') {
+                if (String.isBlank(result.get('expenseType'))) 
+                    result.put('expenseType', value);
             }
         }
+
+        // ── Defaults ──
+        // Default currency to INR if not extracted
+        if (String.isBlank(result.get('currency'))) {
+            result.put('currency', 'INR');
+        }
+
+        // Build smart description if not extracted
+        if (String.isBlank(result.get('description'))) {
+    String vendorName = '';
+    String docType    = '';
+    for (Object fieldObj : fields) {
+        Map<String,Object> f2        = (Map<String,Object>) fieldObj;
+        String             fName     = (String) f2.get('FieldName');
+        List<Object>       vals      = (List<Object>) f2.get('Values');
+        if (vals == null || vals.isEmpty()) continue;
+        Object vObj = ((Map<String,Object>) vals[0]).get('Value');
+        String v    = vObj != null ? String.valueOf(vObj) : '';
+        if (String.isBlank(v) || v == 'null') continue;
+        if (fName == 'Vendor Name' || fName == 'Supplier Name') vendorName = v;
+        if (fName == 'Document Type' || fName == 'Invoice Type') docType = v;
+    }
+    String autoDesc = '';
+    if (!String.isBlank(vendorName)) autoDesc += 'Bill from ' + vendorName;
+    if (!String.isBlank(docType))    autoDesc += (String.isBlank(autoDesc) ? '' : ' - ') + docType;
+    if (!String.isBlank(autoDesc))   result.put('description', autoDesc);
+}
+
     } catch (Exception e) {
         System.debug('=== PARSE ERROR: ' + e.getMessage());
     }
