@@ -1,7 +1,21 @@
 public with sharing class OCRController {
 
     private static final String TOKEN_URL    = 'https://cloud.uipath.com/identity_/connect/token';
-    private static final String BASE_URL     = 'https://cloud.uipath.com/926b65c0-d884-4a83-96ca-f1926b0004a8/a313664e-d6d6-44d0-90e9-e249760b8a47/du_/api/framework/projects/00000000-0000-0000-0000-000000000000';
+    private static final String BASE_URL     = 'https://cloud.uipath.com/926b65c0-d884-4a83-96ca-f1926b0004a8/a313664e-d6d6-44d0-90e9-e249760b8a47/du_/api/framework/projects/00000000-0000-0000-0000-000000000001';
+
+    // ─── List available extractors (temporary — use to find correct extractor ID) ───
+    @AuraEnabled
+    public static String getExtractors(String token) {
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint(BASE_URL + '/extractors?api-version=2.0');
+        req.setMethod('GET');
+        req.setHeader('Authorization', 'Bearer ' + token);
+        req.setTimeout(30000);
+        HttpResponse res = new Http().send(req);
+        System.debug('=== EXTRACTORS status: ' + res.getStatusCode());
+        System.debug('=== EXTRACTORS body: ' + res.getBody());
+        return res.getBody();
+    }
 
     // ─── Step 1: Get Token ───
     @AuraEnabled
@@ -113,7 +127,7 @@ public with sharing class OCRController {
             System.debug('=== file b64 length: ' + cleanBase64.length());
 
             HttpRequest req = new HttpRequest();
-            req.setEndpoint(BASE_URL + '/digitization/start?api-version=1.0');  //API which we are using
+            req.setEndpoint(BASE_URL + '/digitization/start?api-version=2.0');  //API which we are using
             req.setMethod('POST');
             req.setHeader('Authorization', 'Bearer ' + token);
             req.setHeader('Content-Type', 'multipart/form-data; boundary=' + boundary);
@@ -145,7 +159,7 @@ public with sharing class OCRController {
     public static Map<String, String> pollDigitizationResult(String documentId, String token) {
         String step = 'POLL_DIGITIZE';
         try {
-            String resultUrl = BASE_URL + '/digitization/result/' + documentId + '?api-version=1.0';
+            String resultUrl = BASE_URL + '/digitization/result/' + documentId + '?api-version=2.0';
 
             HttpRequest req = new HttpRequest();
             req.setEndpoint(resultUrl);
@@ -210,17 +224,29 @@ public with sharing class OCRController {
     public static Map<String, String> extractFields(String documentId, String documentTextJson, String token) {
         String step = 'EXTRACT';
         try {
-            Object docTextObj = JSON.deserializeUntyped(documentTextJson);
-
+            // Generative extractor requires prompts with id + question
             String body = JSON.serialize(new Map<String, Object>{
                 'documentId'   => documentId,
-                'documentText' => docTextObj
+                'documentText' => JSON.deserializeUntyped(documentTextJson),
+                'prompts'      => new List<Map<String,Object>>{
+                    new Map<String,Object>{ 'id' => 'total_amount',    'question' => 'What is the total amount or grand total? Look for Amount, Total, Grand Total, Bill Amount, Net Amount, Fare. Return only the number without currency symbol.' },
+                    new Map<String,Object>{ 'id' => 'invoice_date',    'question' => 'What is the date of this invoice, bill or receipt? Look for Invoice Date, Bill Date, Date, Transaction Date.' },
+                    new Map<String,Object>{ 'id' => 'from_date',       'question' => 'What is the from date, start date, travel date or check-in date? Look for From Date, Start Date, Travel Date, Journey Date, Check-in.' },
+                    new Map<String,Object>{ 'id' => 'to_date',         'question' => 'What is the to date, end date, return date or check-out date? Look for To Date, End Date, Return Date, Check-out.' },
+                    new Map<String,Object>{ 'id' => 'vendor_gstin',    'question' => 'What is the GST Identification Number of the seller or vendor? It is a 15 character alphanumeric code. Look for GSTIN, GST No, GST Number.' },
+                    new Map<String,Object>{ 'id' => 'tax_rate',        'question' => 'What is the GST tax percentage applied? Look for GST%, IGST%, CGST%, SGST%, Tax Rate, Tax %.' },
+                    new Map<String,Object>{ 'id' => 'currency',        'question' => 'What is the currency used in this bill? Look for Rs, INR or ₹ for Indian Rupee, $ or USD for US Dollar.' },
+                    new Map<String,Object>{ 'id' => 'vendor_name',     'question' => 'What is the name of the seller, vendor, supplier or merchant issuing this bill?' },
+                    new Map<String,Object>{ 'id' => 'vendor_address',  'question' => 'What is the full address of the seller or vendor including city, state and pincode?' },
+                    new Map<String,Object>{ 'id' => 'billing_address', 'question' => 'What is the full address of the buyer or customer including city, state and pincode?' },
+                    new Map<String,Object>{ 'id' => 'description',     'question' => 'ist the main items, services or goods mentioned in this bill. Include product names, service types, or purpose of expense. Be specific and concise in one line. For example: Hotel stay 2 nights, Flight Mumbai to Delhi, Cab service local conveyance, Food and meals, Pump installation and logistics.' }
+                }
             });
 
-            System.debug('=== EXTRACT request body length: ' + body.length());
+            System.debug('=== EXTRACT request body: ' + body);
 
             HttpRequest req = new HttpRequest();
-            req.setEndpoint(BASE_URL + '/extractors/invoices_india/extraction?api-version=1.0');
+            req.setEndpoint(BASE_URL + '/extractors/generative_extractor/extraction?api-version=2.0');
             req.setMethod('POST');
             req.setHeader('Authorization', 'Bearer ' + token);
             req.setHeader('Content-Type', 'application/json');
@@ -249,180 +275,131 @@ public with sharing class OCRController {
     // ─── Parse extraction response ───
     private static Map<String, String> parseExtractionResult(String responseBody, String rawDocumentText) {
         Map<String, String> result = new Map<String, String>{
-            'amount' => '', 'date' => '', 'gstin' => '', 'taxCode' => '',
+            'amount' => '', 'date' => '', 'toDate' => '', 'gstin' => '', 'taxCode' => '',
             'currency' => '', 'description' => '', 'location' => '',
             'expenseType' => '', 'regionCode' => ''
         };
         try {
-            // ── Detect currency from raw OCR text — before UiPath strips symbols ──
+            // ── Detect currency from raw OCR text ──
             if (!String.isBlank(rawDocumentText)) {
                 String rawUpper = rawDocumentText.toUpperCase();
-                if (rawUpper.contains('USD') || rawUpper.contains('US DOLLAR'))
-                    result.put('currency', 'US Dollar');
-                else if (rawUpper.contains('\u20b9') || rawUpper.contains('INR') ||
-                         rawUpper.contains(' RS ') || rawUpper.contains('RS.') ||
-                         rawUpper.contains('RUPEE'))
-                    result.put('currency', 'Indian Rupee');
-                else if (rawUpper.contains('$'))
-                    result.put('currency', 'US Dollar');
+                if      (rawUpper.contains('USD') || rawUpper.contains('US DOLLAR')) result.put('currency', 'US Dollar');
+                else if (rawUpper.contains('₹') || rawUpper.contains('INR') || rawUpper.contains(' RS ') || rawUpper.contains('RS.') || rawUpper.contains('RUPEE')) result.put('currency', 'Indian Rupee');
+                else if (rawUpper.contains('$')) result.put('currency', 'US Dollar');
             }
+
             Map<String,Object> root             = (Map<String,Object>) JSON.deserializeUntyped(responseBody);
             Map<String,Object> extractionResult = (Map<String,Object>) root.get('extractionResult');
             if (extractionResult == null) return result;
-
-            Map<String,Object> resultsDoc = (Map<String,Object>) extractionResult.get('ResultsDocument');
+            // Generative extractor v2.0 uses 'Results', older used 'ResultsDocument'
+            Map<String,Object> resultsDoc = (Map<String,Object>) extractionResult.get('Results');
+            if (resultsDoc == null) resultsDoc = (Map<String,Object>) extractionResult.get('ResultsDocument');
             if (resultsDoc == null) return result;
-
             List<Object> fields = (List<Object>) resultsDoc.get('Fields');
-            System.debug('╔══ UIPATH RAW FIELDS (' + fields.size() + ' total) ══╗');
-for (Object fieldObj : fields) {
-    Map<String,Object> f     = (Map<String,Object>) fieldObj;
-    String             fName = (String) f.get('FieldName');
-    List<Object>       vals  = (List<Object>) f.get('Values');
-    String             val   = '';
-    if (vals != null && !vals.isEmpty()) {
-        Object vObj = ((Map<String,Object>) vals[0]).get('Value');
-        val = vObj != null ? String.valueOf(vObj) : 'null';
-    }
-    System.debug('║ RAW >> ' + fName + ' = ' + val);
-}
-System.debug('╚══════════════════════════════════════╝');
+            if (fields == null) fields = (List<Object>) resultsDoc.get('fields');
             if (fields == null) return result;
 
+            // Build map of promptId -> value
+            Map<String, String> extracted = new Map<String, String>();
             for (Object fieldObj : fields) {
-                Map<String,Object> field     = (Map<String,Object>) fieldObj;
-                String             fieldName = (String) field.get('FieldName');
-                List<Object>       values    = (List<Object>) field.get('Values');
+                Map<String,Object> field  = (Map<String,Object>) fieldObj;
+                // Generative extractor uses FieldId matching our prompt id — strip 'Unknown.' prefix
+                String             fId    = (String) field.get('FieldId');
+                if (String.isBlank(fId))  fId = (String) field.get('FieldName');
+                if (fId != null && fId.contains('.')) fId = fId.substringAfterLast('.');
+                List<Object>       values = (List<Object>) field.get('Values');
                 if (values == null || values.isEmpty()) continue;
-
-                Map<String,Object> firstVal = (Map<String,Object>) values[0];
-                Object             valueObj = firstVal.get('Value');
-                String             value    = valueObj != null ? String.valueOf(valueObj) : '';
-                if (String.isBlank(value) || value == 'null') continue;
-
-                System.debug('=== FIELD: ' + fieldName + ' = ' + value);
-
-                // ── Match by keyword in field NAME (handles any UiPath template variation) ──
-                String fn = fieldName.toLowerCase();
-
-                // ── GSTIN ──
-                if (fn.contains('gstin') || fn.contains('gst number') || fn.contains('gst no') ||
-                    fn.contains('tax number') || fn.contains('tax id') || fn.contains('vat number')) {
-                    if (String.isBlank(result.get('gstin'))) result.put('gstin', value.replaceAll('[^A-Z0-9a-z]', '').toUpperCase());
-
-                // ── Amount — prefer net/base amount over grand total ──
-                } else if (fn.contains('net amount') || fn.contains('net payable') || fn.contains('taxable amount')) {
-                    // Net amount = base before tax — highest priority, always overwrite
-                    result.put('amount', value.replaceAll('[^0-9.]', ''));
-
-                } else if ((fn.contains('grand total') || fn.contains('invoice total') || fn.contains('invoice value') ||
-                            fn.contains('total amount') || fn.contains('month charges')) &&
-                           !fn.contains('tax') && !fn.contains('cgst') && !fn.contains('sgst') &&
-                           !fn.contains('igst') && !fn.contains('discount') && !fn.contains('advance')) {
-                    // Grand total — only fill if net amount not already set
-                    if (String.isBlank(result.get('amount'))) result.put('amount', value.replaceAll('[^0-9.]', ''));
-
-                // ── Date ──
-                } else if ((fn.contains('invoice date') || fn.contains('bill date') ||
-                            fn.contains('tax invoice date') || fn == 'date') &&
-                           !fn.contains('due') && !fn.contains('expiry') && !fn.contains('po date') &&
-                           !fn.contains('delivery') && !fn.contains('supply')) {
-                    if (String.isBlank(result.get('date'))) result.put('date', formatDate(value));
-
-                // ── Tax Code — only set if mapTaxCode returns non-blank ──
-                } else if (fn.contains('tax rate')     || fn.contains('gst rate')     || fn.contains('tax type')    ||
-                           fn.contains('tax code')     || fn.contains('igst rate')    || fn.contains('cgst rate')   ||
-                           fn.contains('sgst rate')    || fn.contains('gst type')     || fn.contains('tax percent') ||
-                           fn.contains('igst percent') || fn.contains('cgst percent') || fn.contains('sgst percent') ||
-                           fn.contains('gst percent')  || fn == 'igst' || fn == 'cgst' || fn == 'sgst') {
-                    if (String.isBlank(result.get('taxCode'))) {
-                        String tc = mapTaxCode(value);
-                        if (!String.isBlank(tc)) result.put('taxCode', tc);
-                    }
-
-                // ── Currency ──
-                } else if (fn.contains('currency')) {
-                    result.put('currency', mapCurrency(value));
-
-                // ── Location — billing/buyer address overwrites vendor address ──
-                } else if (fn.contains('billing address') || fn.contains('ship to address') ||
-                           fn.contains('buyer address')   || fn.contains('customer address') ||
-                           fn.contains('delivery address') || fn.contains('shipping address')) {
-                    result.put('location', value);
-                    String pincode = mapRegionFromPincode(value);
-                    if (!String.isBlank(pincode)) result.put('regionCode', pincode);
-
-                } else if (fn.contains('vendor address') || fn.contains('supplier address') ||
-                           fn.contains('vendor city')     || fn == 'location' ||
-                           fn.contains('place of supply') || fn == 'address') {
-                    if (String.isBlank(result.get('location'))) result.put('location', value);
-                    if (String.isBlank(result.get('regionCode'))) {
-                        String pincode = mapRegionFromPincode(value);
-                        if (!String.isBlank(pincode)) result.put('regionCode', pincode);
-                    }
-
-                // ── Description ──
-                } else if ((fn.contains('description') || fn.contains('particulars') ||
-                            fn.contains('narration')   || fn.contains('goods description') ||
-                            fn.contains('services description') || fn.contains('product description')) &&
-                           !fn.contains('code') && !fn.contains('number') && !fn.contains('no.') && !fn.contains('count')) {
-                    if (String.isBlank(result.get('description'))) result.put('description', value);
-                }
+                Object vObj = ((Map<String,Object>) values[0]).get('Value');
+                String val  = vObj != null ? String.valueOf(vObj).trim() : '';
+                if (String.isBlank(val) || val == 'null') continue;
+                System.debug('=== PROMPT: ' + fId + ' = ' + val);
+                extracted.put(fId, val);
             }
 
-            // ── Default currency to INR if nothing detected ──
+            // Map prompt ids to result fields
+            if (extracted.containsKey('total_amount'))    result.put('amount',   extracted.get('total_amount').replaceAll('[^0-9.]', ''));
+            if (extracted.containsKey('from_date'))        {
+                System.debug('=== RAW FROM_DATE: ' + extracted.get('from_date'));
+                result.put('date',   formatDate(extracted.get('from_date')));
+                System.debug('=== FORMATTED FROM_DATE: ' + result.get('date'));
+            }
+            if (extracted.containsKey('to_date'))          {
+                System.debug('=== RAW TO_DATE: ' + extracted.get('to_date'));
+                result.put('toDate', formatDate(extracted.get('to_date')));
+            }
+            if (extracted.containsKey('invoice_date') && String.isBlank(result.get('date'))) {
+                System.debug('=== RAW DATE VALUE: ' + extracted.get('invoice_date'));
+                result.put('date', formatDate(extracted.get('invoice_date')));
+                System.debug('=== FORMATTED DATE: ' + result.get('date'));
+            }
+            if (extracted.containsKey('vendor_gstin'))    result.put('gstin',    extracted.get('vendor_gstin').replaceAll('[^A-Z0-9a-z]', '').toUpperCase());
+            if (extracted.containsKey('tax_rate'))        { String tc = mapTaxCode(extracted.get('tax_rate')); if (!String.isBlank(tc)) result.put('taxCode', tc); }
+            if (extracted.containsKey('currency'))        result.put('currency', mapCurrency(extracted.get('currency')));
+            if (extracted.containsKey('billing_address')) {
+                result.put('location', extracted.get('billing_address'));
+                String p = mapRegionFromPincode(extracted.get('billing_address'));
+                if (!String.isBlank(p)) result.put('regionCode', p);
+            } else if (extracted.containsKey('vendor_address')) {
+                result.put('location', extracted.get('vendor_address'));
+                String p = mapRegionFromPincode(extracted.get('vendor_address'));
+                if (!String.isBlank(p)) result.put('regionCode', p);
+            }
+            if (extracted.containsKey('description'))  result.put('description', extracted.get('description'));
+            else if (extracted.containsKey('vendor_name')) result.put('description', 'Bill from ' + extracted.get('vendor_name'));
+
             if (String.isBlank(result.get('currency'))) result.put('currency', 'Indian Rupee');
 
-            // ── Auto-build description from vendor name if still blank ──
-            if (String.isBlank(result.get('description'))) {
-                String vendorName = '';
-                for (Object fieldObj : fields) {
-                    Map<String,Object> f2    = (Map<String,Object>) fieldObj;
-                    String             fName = ((String) f2.get('FieldName')).toLowerCase();
-                    List<Object>       vals  = (List<Object>) f2.get('Values');
-                    if (vals == null || vals.isEmpty()) continue;
-                    Object vObj = ((Map<String,Object>) vals[0]).get('Value');
-                    String v    = vObj != null ? String.valueOf(vObj) : '';
-                    if (String.isBlank(v) || v == 'null') continue;
-                    if (fName.contains('vendor name') || fName.contains('supplier name') || fName.contains('party name'))
-                        vendorName = v;
-                }
-                if (!String.isBlank(vendorName)) result.put('description', 'Bill from ' + vendorName);
-            }
+            System.debug('=== EXTRACTED KEYS: ' + extracted.keySet());
 
         } catch (Exception e) {
             System.debug('=== PARSE ERROR: ' + e.getMessage() + ' | ' + e.getStackTraceString());
         }
 
-        System.debug('╔══ OUR MAPPED VALUES ══╗');
-System.debug('║ amount      = ' + result.get('amount'));
-System.debug('║ date        = ' + result.get('date'));
-System.debug('║ gstin       = ' + result.get('gstin'));
-System.debug('║ currency    = ' + result.get('currency'));
-System.debug('║ taxCode     = ' + result.get('taxCode'));
-System.debug('║ expenseType = ' + result.get('expenseType'));
-System.debug('║ location    = ' + result.get('location'));
-System.debug('║ regionCode  = ' + result.get('regionCode'));
-System.debug('║ description = ' + result.get('description'));
-System.debug('╚═══════════════════════╝');
+        System.debug('=== MAPPED: amount=' + result.get('amount') + ' date=' + result.get('date') + ' gstin=' + result.get('gstin') + ' taxCode=' + result.get('taxCode') + ' currency=' + result.get('currency') + ' location=' + result.get('location') + ' description=' + result.get('description'));
         return result;
     }
 
     private static String formatDate(String rawDate) {
-        if (String.isBlank(rawDate)) return '';
-        try {
-            String d = rawDate.trim().split('T')[0]; // strip time if ISO
-            // DD/MM/YYYY or DD-MM-YYYY -> YYYY-MM-DD
-            String sep = d.contains('/') ? '/' : (d.contains('-') ? '-' : null);
-            if (sep != null) {
-                List<String> parts = d.split(sep == '-' ? '-' : '/');
-                if (parts.size() == 3 && parts[0].length() <= 2) {
-                    return parts[2] + '-' + parts[1].leftPad(2, '0') + '-' + parts[0].leftPad(2, '0');
-                }
+    if (String.isBlank(rawDate)) return '';
+    try {
+        String d = rawDate.trim().split('T')[0].trim();
+
+        // Handle month name formats e.g. "10-Apr-2026" or "10 Apr 26"
+        Map<String,String> monthMap = new Map<String,String>{
+            'jan'=>'01','feb'=>'02','mar'=>'03','apr'=>'04',
+            'may'=>'05','jun'=>'06','jul'=>'07','aug'=>'08',
+            'sep'=>'09','oct'=>'10','nov'=>'11','dec'=>'12'
+        };
+        String dLower = d.toLowerCase();
+        for (String mon : monthMap.keySet()) {
+            if (dLower.contains(mon)) {
+                d = d.replaceAll('(?i)' + mon, monthMap.get(mon));
+                break;
             }
-            return d;
-        } catch (Exception e) { return ''; }
-    }
+        }
+
+        // Clean non-date chars
+        d = d.replaceAll('[^0-9/\\-]', '').trim();
+        if (String.isBlank(d)) return '';
+
+        if (d.contains('/')) {
+            List<String> parts = d.split('/');
+            if (parts.size() == 3 && parts[0].length() <= 2) {
+                String year  = parts[2].length() == 2 ? '20' + parts[2] : parts[2];
+                return year + '-' + parts[1].leftPad(2, '0') + '-' + parts[0].leftPad(2, '0');
+            }
+        }
+        if (d.contains('-')) {
+            List<String> parts = d.split('-');
+            if (parts.size() == 3) {
+                if (parts[0].length() == 4) return d; // already YYYY-MM-DD
+                String year  = parts[2].length() == 2 ? '20' + parts[2] : parts[2];
+                return year + '-' + parts[1].leftPad(2, '0') + '-' + parts[0].leftPad(2, '0');
+            }
+        }
+        return d;
+    } catch (Exception e) { return ''; }
+}
 
     // ── Expense Type Mapping ──
 private static String mapExpenseType(String uipathValue) {

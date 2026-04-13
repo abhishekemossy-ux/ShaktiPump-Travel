@@ -554,13 +554,14 @@ export default class TravelExpenseLines extends LightningElement {
             });
 
             let updated = { ...this.newLine };
-            if (result.amount)                          updated.amount      = result.amount;
-            if (result.date)                            updated.fromDate    = result.date;
-            if (result.date)                            updated.toDate      = result.date;
-            if (result.gstin)                           updated.gstinNo     = result.gstin;
-            if (result.currency)                        updated.currency    = result.currency;
-            if (result.taxCode)                         updated.taxCode     = result.taxCode;
-            if (result.description && !updated.description) updated.description = result.description;
+            if (result.amount)                              updated.amount      = result.amount;
+            if (result.date)                                updated.fromDate    = result.date;
+            if (result.toDate)                              updated.toDate      = result.toDate;
+            else if (result.date)                           updated.toDate      = result.date;
+            if (result.gstin)                               updated.gstinNo     = result.gstin;
+            if (result.currency)                            updated.currency    = result.currency;
+            if (result.taxCode)                             updated.taxCode     = result.taxCode;
+            if (result.description)                         updated.description = result.description;
             if (result.location    && !updated.location)    updated.location    = result.location;
             if (result.regionCode  && !updated.regionCode)  updated.regionCode  = result.regionCode;
             // expenseType intentionally NOT overwritten — user selects via picker
