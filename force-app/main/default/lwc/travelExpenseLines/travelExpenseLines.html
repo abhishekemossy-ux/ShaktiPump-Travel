@@ -370,6 +370,45 @@
                                     value={editLine.regionCode} onchange={handleEditFieldChange}/>
                             </div>
                         </template>
+                        <div class="field-group edit-bill-group">
+                            <label>Bills</label>
+                            <!-- Attach buttons -->
+                            <div class="bill-wrap">
+                                <button type="button" class="bill-btn" title="Attach Bill" onclick={handleEditAttachClick}>
+                                    <lightning-icon icon-name="utility:attach" size="xx-small"></lightning-icon>
+                                </button>
+                                <input type="file" class="file-input-hidden" multiple
+                                    accept="image/*,.pdf" data-type="edit-attach"
+                                    onchange={handleEditBillFile}/>
+                                <button type="button" class="bill-btn" title="Capture Bill" onclick={handleEditCaptureClick}>
+                                    <lightning-icon icon-name="utility:photo" size="xx-small"></lightning-icon>
+                                </button>
+                                <input type="file" class="file-input-hidden" multiple
+                                    accept="image/*" capture="environment" data-type="edit-capture"
+                                    onchange={handleEditBillFile}/>
+                                <span class="bill-count-label">{editLine.billCount} file(s)</span>
+                            </div>
+                            <!-- Existing attachments list -->
+                            <template if:true={isLoadingAttachments}>
+                                <p class="att-loading">Loading attachments...</p>
+                            </template>
+                            <template if:false={isLoadingAttachments}>
+                                <template for:each={editAttachments} for:item="att">
+                                    <div key={att.id} class="att-row">
+                                        <lightning-icon icon-name="utility:file" size="xx-small"></lightning-icon>
+                                        <span class="att-title">{att.title}.{att.ext}</span>
+                                        <button type="button" class="att-delete-btn"
+                                            data-id={att.id} onclick={handleDeleteAttachment}
+                                            title="Remove">
+                                            <lightning-icon icon-name="utility:close" size="xx-small"></lightning-icon>
+                                        </button>
+                                    </div>
+                                </template>
+                                <template if:false={editAttachments.length}>
+                                    <p class="att-empty">No bills attached yet.</p>
+                                </template>
+                            </template>
+                        </div>
                     </div>
                     <template if:true={addLineError}>
                         <p class="add-line-error">{addLineError}</p>

@@ -9,6 +9,9 @@ import saveBillAttachment from '@salesforce/apex/TravelExpenseController.saveBil
 import saveExpenseLine from '@salesforce/apex/TravelExpenseController.saveExpenseLine';
 import updateExpenseLine from '@salesforce/apex/TravelExpenseController.updateExpenseLine';
 import deleteExpenseLine from '@salesforce/apex/TravelExpenseController.deleteExpenseLine';
+import getBillCounts from '@salesforce/apex/TravelExpenseController.getBillCounts';
+import getAttachments from '@salesforce/apex/TravelExpenseController.getAttachments';
+import deleteAttachment from '@salesforce/apex/TravelExpenseController.deleteAttachment';
 import getOCRToken from '@salesforce/apex/OCRController.getOCRToken';
 import digitizeDocument from '@salesforce/apex/OCRController.digitizeDocument';
 import pollDigitizationResult from '@salesforce/apex/OCRController.pollDigitizationResult';
@@ -20,6 +23,8 @@ export default class TravelExpenseLines extends LightningElement {
     @track isExpensePickerOpen = false;
     @track isDeleteConfirmOpen = false;
     @track pendingDeleteSNo = null;
+    @track editAttachments = [];   // list of {id, title, ext} for edit modal
+    @track isLoadingAttachments = false;
     jsPdfLoading = false;
     pendingFileType = null;
 
@@ -138,6 +143,18 @@ export default class TravelExpenseLines extends LightningElement {
             billCount:        0
         }));
         this.visibleLines = this.lines.slice(0, this.pageSize);
+        // Fetch real bill counts from Salesforce
+        if (this.expenseId) {
+            getBillCounts({ expenseId: this.expenseId })
+                .then(counts => {
+                    this.lines = this.lines.map(l => ({
+                        ...l,
+                        billCount: counts[l.sfId] || 0
+                    }));
+                    this.visibleLines = this.lines.slice(0, this.pageSize);
+                })
+                .catch(() => {});
+        }
     }
 
     @api
@@ -256,20 +273,84 @@ export default class TravelExpenseLines extends LightningElement {
             grade: line.grade || '', gradeClass: line.gradeClass || '',
             fromDate: line.fromDate || '', toDate: line.toDate || '',
             description: line.description || '', location: line.location || '',
-            gstinNo: line.gstinNo || ''
+            gstinNo: line.gstinNo || '', billCount: line.billCount || 0
         };
+        this.editAttachments = [];
         this.addLineError = '';
         this.isEditLineOpen = true;
+        // Load existing attachments
+        this.isLoadingAttachments = true;
+        getAttachments({ lineId: line.sfId })
+            .then(atts => { this.editAttachments = atts; })
+            .catch(() => {})
+            .finally(() => { this.isLoadingAttachments = false; });
     }
 
     handleCloseEditLine() {
         this.isEditLineOpen = false;
         this.addLineError = '';
+        this.editAttachments = [];
     }
 
     handleEditFieldChange(event) {
         const field = event.target.dataset.field;
         this.editLine = { ...this.editLine, [field]: event.target.value };
+    }
+
+    handleEditAttachClick() {
+        this.template.querySelector('input[data-type="edit-attach"]').click();
+    }
+
+    handleEditCaptureClick() {
+        const type = this.isMobile ? 'edit-capture' : 'edit-attach';
+        this.template.querySelector(`input[data-type="${type}"]`).click();
+    }
+
+    async handleEditBillFile(event) {
+        const files = Array.from(event.target.files);
+        if (!files.length || !this.editLine) return;
+        this.isSavingLine = true;
+        try {
+            for (const file of files) {
+                // eslint-disable-next-line no-await-in-loop
+                const { base64, contentType } = await this.prepareImage(file);
+                const fileName = file.name.replace(/\.[^.]+$/, '') + '.pdf';
+                // eslint-disable-next-line no-await-in-loop
+                await saveBillAttachment({
+                    recordId:    this.editLine.sfId,
+                    fileName:    fileName,
+                    base64Data:  base64,
+                    contentType: contentType
+                });
+            }
+            // Refresh attachment list and count
+            const atts = await getAttachments({ lineId: this.editLine.sfId });
+            this.editAttachments = atts;
+            this.editLine = { ...this.editLine, billCount: atts.length };
+            this.lines = this.lines.map(l => l.sNo === this.editLine.sNo
+                ? { ...l, billCount: atts.length } : l);
+            this.visibleLines = this.lines.slice(0, this.pageSize);
+            this.showToast('Bill Uploaded', `${files.length} file(s) attached successfully.`, 'success');
+        } catch (e) {
+            this.showToast('Upload Failed', this.getFriendlyError(e), 'error');
+        } finally {
+            this.isSavingLine = false;
+        }
+    }
+
+    async handleDeleteAttachment(event) {
+        const docId = event.currentTarget.dataset.id;
+        try {
+            await deleteAttachment({ contentDocumentId: docId });
+            this.editAttachments = this.editAttachments.filter(a => a.id !== docId);
+            this.editLine = { ...this.editLine, billCount: this.editAttachments.length };
+            this.lines = this.lines.map(l => l.sNo === this.editLine.sNo
+                ? { ...l, billCount: this.editAttachments.length } : l);
+            this.visibleLines = this.lines.slice(0, this.pageSize);
+            this.showToast('Removed', 'Attachment deleted.', 'info');
+        } catch (e) {
+            this.showToast('Delete Failed', this.getFriendlyError(e), 'error');
+        }
     }
 
     async handleUpdateLine() {

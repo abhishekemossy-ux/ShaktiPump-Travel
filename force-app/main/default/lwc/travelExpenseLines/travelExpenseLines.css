@@ -445,6 +445,60 @@ td {
     color: #0070d2;
 }
 
+/* ─── Edit Modal Bill / Attachment List ─── */
+.edit-bill-group {
+    grid-column: 1 / -1;
+}
+
+.bill-count-label {
+    font-size: 11px;
+    color: #0070d2;
+    font-weight: 500;
+    margin-left: 4px;
+}
+
+.att-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    background: #f8f8f8;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    margin-top: 4px;
+}
+
+.att-title {
+    flex: 1;
+    font-size: 11px;
+    color: #333;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.att-delete-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    border-radius: 3px;
+    flex-shrink: 0;
+}
+
+.att-delete-btn:hover { background: #fff0f0; }
+
+.att-loading,
+.att-empty {
+    font-size: 11px;
+    color: #999;
+    margin: 4px 0 0;
+}
+
 /* ─── Mobile ─── */
 @media (max-width: 480px) {
     table { font-size: 10px; min-width: 800px; }

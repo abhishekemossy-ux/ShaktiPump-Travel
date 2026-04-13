@@ -213,6 +213,54 @@ public with sharing class TravelExpenseController {
         ];
     }
 
+    // ─── Get bill attachment counts for all lines of an expense ───
+    @AuraEnabled
+    public static Map<String, Integer> getBillCounts(String expenseId) {
+        Map<String, Integer> counts = new Map<String, Integer>();
+        List<Travel_Expense_Line__c> lines = [
+            SELECT Id FROM Travel_Expense_Line__c WHERE Travel_Expense__c = :expenseId
+        ];
+        if (lines.isEmpty()) return counts;
+        Set<Id> lineIds = new Map<Id, Travel_Expense_Line__c>(lines).keySet();
+        for (ContentDocumentLink cdl : [
+            SELECT LinkedEntityId FROM ContentDocumentLink WHERE LinkedEntityId IN :lineIds
+        ]) {
+            String lid = (String) cdl.LinkedEntityId;
+            counts.put(lid, (counts.containsKey(lid) ? counts.get(lid) : 0) + 1);
+        }
+        return counts;
+    }
+
+    // ─── Get attachments for a single line ───
+    @AuraEnabled
+    public static List<Map<String, String>> getAttachments(String lineId) {
+        List<Map<String, String>> result = new List<Map<String, String>>();
+        for (ContentDocumentLink cdl : [
+            SELECT ContentDocumentId, ContentDocument.Title, ContentDocument.FileExtension,
+                   ContentDocument.ContentSize
+            FROM ContentDocumentLink
+            WHERE LinkedEntityId = :lineId
+            ORDER BY ContentDocument.CreatedDate ASC
+        ]) {
+            result.add(new Map<String, String>{
+                'id'    => (String) cdl.ContentDocumentId,
+                'title' => cdl.ContentDocument.Title,
+                'ext'   => cdl.ContentDocument.FileExtension
+            });
+        }
+        return result;
+    }
+
+    // ─── Delete a single attachment ───
+    @AuraEnabled
+    public static void deleteAttachment(String contentDocumentId) {
+        try {
+            delete new ContentDocument(Id = (Id) contentDocumentId);
+        } catch (Exception e) {
+            throw new AuraHandledException(e.getMessage());
+        }
+    }
+
     // ─── Save bill attachment ───
     @AuraEnabled
     public static void saveBillAttachment(
