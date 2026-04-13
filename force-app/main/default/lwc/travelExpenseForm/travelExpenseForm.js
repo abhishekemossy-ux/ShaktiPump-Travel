@@ -29,6 +29,8 @@ export default class TravelExpenseForm extends LightningElement {
     @track expenseNumber = '';
     @track expenseId = null;
     @track status = null;
+    @track isSubmitConfirmOpen = false;
+    @track isStartNewConfirmOpen = false;
 
     // ─── Session ───
     @track showSessionBanner = false;
@@ -37,10 +39,13 @@ export default class TravelExpenseForm extends LightningElement {
     @track showSelects = true;
     _draftRecord = null;
 
-    get isDraft()        { return this.status === 'Draft' && this._isSessionUser; }
-    get isDraftNoSession() { return this.status === 'Draft' && !this._isSessionUser; }
-    get isNew()           { return !this.status; }
-    get isLocked()        { return this._isSessionUser && this.status === 'Submitted'; }
+    get isDraft()  { return this.status === 'Draft' && this._isSessionUser; }
+    get isNew()     { return !this.status; }
+    get isLocked()  { return this._isSessionUser && this.status === 'Submitted'; }
+    get submitLineCount() { 
+        const linesComp = this.template.querySelector('c-travel-expense-lines');
+        return linesComp ? linesComp.getLines().length : 0;
+    }
 
     recordTypeId;
     countryOptions = [];
@@ -147,19 +152,25 @@ export default class TravelExpenseForm extends LightningElement {
         this.showToast('Session Loaded', `Continuing: ${this.draftSummary}`, 'info');
     }
 
-    // ─── Dismiss banner, start fresh (old Draft stays in Salesforce) ───
+    // ─── Dismiss banner, start fresh ───
     handleStartNew() {
-        // eslint-disable-next-line no-alert
-        if (confirm('You have an unfinished trip saved.\n\nStarting new will NOT delete it — you can continue it later.\n\nProceed with new trip?')) {
-            this._draftRecord = null;
-            this.showSessionBanner = false;
-            this.status = null;
-            this.expenseId = null;
-            setTimeout(() => {
-                const linesComp = this.template.querySelector('c-travel-expense-lines');
-                if (linesComp) linesComp.initLines();
-            }, 150);
-        }
+        this.isStartNewConfirmOpen = true;
+    }
+
+    handleStartNewCancel() {
+        this.isStartNewConfirmOpen = false;
+    }
+
+    handleStartNewConfirm() {
+        this.isStartNewConfirmOpen = false;
+        this._draftRecord = null;
+        this.showSessionBanner = false;
+        this.status = null;
+        this.expenseId = null;
+        setTimeout(() => {
+            const linesComp = this.template.querySelector('c-travel-expense-lines');
+            if (linesComp) linesComp.initLines();
+        }, 150);
     }
 
     handleStartDate(event)   { this.startDateTime = event.target.value; }
@@ -253,10 +264,11 @@ export default class TravelExpenseForm extends LightningElement {
                 await this.initComponent();
             } else {
                 // First save — stay on form so user can add lines
-                this.expenseId     = result.headerId;
-                this.expenseNumber = result.headerName;
-                this.status        = 'Draft';
-                this.isLoading     = false;
+                this.expenseId      = result.headerId;
+                this.expenseNumber  = result.headerName;
+                this.status         = 'Draft';
+                this._isSessionUser = true;
+                this.isLoading      = false;
                 this.showToast('Saved!', `Expense ${this.expenseNumber} created. Now add your expense lines below.`, 'success');
             }
         } catch (error) {
@@ -266,18 +278,22 @@ export default class TravelExpenseForm extends LightningElement {
     }
 
     // ─── Submit Draft session ───
-    async handleSubmit() {
+    handleSubmit() {
         const linesComp = this.template.querySelector('c-travel-expense-lines');
         const lines = linesComp ? linesComp.getLines() : [];
         if (lines.length === 0) {
             this.showToast('No Expenses Added', 'Please add at least one expense line before submitting.', 'warning');
             return;
         }
-        // eslint-disable-next-line no-alert
-        if (!confirm(
-            `Submit Expense Report?\n\nTrip: ${this.expenseNumber}\nExpenses: ${lines.length} line(s)\n\nAfter submission you cannot add or edit lines.\n\nClick OK to submit.`
-        )) return;
+        this.isSubmitConfirmOpen = true;
+    }
 
+    handleSubmitCancel() {
+        this.isSubmitConfirmOpen = false;
+    }
+
+    async handleSubmitConfirm() {
+        this.isSubmitConfirmOpen = false;
         this.isLoading = true;
         try {
             await submitSession({ expenseId: this.expenseId });
@@ -314,16 +330,10 @@ export default class TravelExpenseForm extends LightningElement {
         this.showToast('Save Trip First', 'Please save the header first before adding expense lines.', 'warning');
     }
 
-    handleLinesReady() {}
+    
 
     showToast(title, message, variant = 'info') {
         this.dispatchEvent(new ShowToastEvent({ title, message, variant }));
-    }
-
-    showSuccessMsg(msg) {
-        this.successMessage = msg;
-        this.showSuccess = true;
-        setTimeout(() => { this.showSuccess = false; }, 5000);
     }
 
     showErrorMsg(msg) {

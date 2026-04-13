@@ -85,7 +85,7 @@
                                     </button>
                                     <input type="file" class="file-input-hidden"
                                         accept="image/*,.pdf" data-sno={line.sNo}
-                                        data-type="attach" onchange={handleBillAttach}/>
+                                        data-type="attach" onchange={processBillFiles}/>
                                     <button type="button" class="bill-btn" title="Capture Bill"
                                         data-sno={line.sNo} onclick={handleCaptureClick}>
                                         <lightning-icon icon-name="utility:photo" size="xx-small"></lightning-icon>
@@ -93,7 +93,7 @@
                                     <input type="file" class="file-input-hidden"
                                         accept="image/*" capture="environment"
                                         data-sno={line.sNo} data-type="capture"
-                                        onchange={handleBillCapture}/>
+                                        onchange={processBillFiles}/>
                                     <template if:true={line.billCount}>
                                         <span class="bill-count">{line.billCount}</span>
                                     </template>
@@ -254,6 +254,43 @@
                     </lightning-button>
                 </div>
             </div>
+
+            <!-- Expense Type Picker -->
+            <template if:true={isExpensePickerOpen}>
+                <div class="exp-picker-overlay" onclick={handleExpensePickerClose}>
+                    <div class="exp-picker-box" onclick={stopPropagation}>
+                        <div class="exp-picker-header">
+                            <span>Select Expense Type</span>
+                            <lightning-button-icon icon-name="utility:close" variant="bare"
+                                alternative-text="Close" onclick={handleExpensePickerClose}>
+                            </lightning-button-icon>
+                        </div>
+                        <div class="exp-picker-grid">
+                            <button type="button" class="exp-tile" data-value="Travel" onclick={handleExpensePickerSelect}>
+                                <lightning-icon icon-name="utility:routing_offline" size="small"></lightning-icon>
+                                <span>Travel</span>
+                            </button>
+                            <button type="button" class="exp-tile" data-value="Flight" onclick={handleExpensePickerSelect}>
+                                <lightning-icon icon-name="utility:upload" size="small"></lightning-icon>
+                                <span>Flight</span>
+                            </button>
+                            <button type="button" class="exp-tile" data-value="Stay" onclick={handleExpensePickerSelect}>
+                                <lightning-icon icon-name="utility:home" size="small"></lightning-icon>
+                                <span>Stay</span>
+                            </button>
+                            <button type="button" class="exp-tile" data-value="Food" onclick={handleExpensePickerSelect}>
+                                <lightning-icon icon-name="utility:favorite" size="small"></lightning-icon>
+                                <span>Food</span>
+                            </button>
+                            <button type="button" class="exp-tile" data-value="Others" onclick={handleExpensePickerSelect}>
+                                <lightning-icon icon-name="utility:list" size="small"></lightning-icon>
+                                <span>Others</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </template>
+
         </div>
     </template>
 
@@ -343,6 +380,24 @@
                     <lightning-button label="Update Line" variant="brand"
                         disabled={isSavingLine} onclick={handleUpdateLine}>
                     </lightning-button>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Delete Confirmation Modal -->
+    <template if:true={isDeleteConfirmOpen}>
+        <div class="add-modal-overlay">
+            <div class="add-modal-container delete-confirm-container">
+                <div class="add-modal-header">
+                    <span>Confirm Delete</span>
+                </div>
+                <div class="add-modal-body">
+                    <p style="font-size:13px;color:#333;margin:0">Are you sure you want to delete this expense line? This cannot be undone.</p>
+                </div>
+                <div class="add-modal-footer">
+                    <lightning-button label="Cancel" onclick={handleDeleteCancel}></lightning-button>
+                    <lightning-button label="Delete" variant="destructive" onclick={handleDeleteConfirm}></lightning-button>
                 </div>
             </div>
         </div>

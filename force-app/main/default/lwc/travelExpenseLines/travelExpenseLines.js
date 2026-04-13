@@ -17,6 +17,12 @@ import { loadScript } from 'lightning/platformResourceLoader';
 import JSPDF from '@salesforce/resourceUrl/jspdf';
 export default class TravelExpenseLines extends LightningElement {
 
+    @track isExpensePickerOpen = false;
+    @track isDeleteConfirmOpen = false;
+    @track pendingDeleteSNo = null;
+    jsPdfLoading = false;
+    pendingFileType = null;
+
     @track lines = [];
     @track visibleLines = [];
     @track pageSize = 10;
@@ -39,7 +45,6 @@ export default class TravelExpenseLines extends LightningElement {
 
     get showRegion()    { return this.isIndia === true; }
     get isMobile()      { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
-    get savingMessage() { return this.newLine && this.newLine.billFile ? 'Uploading bill, please wait...' : 'Saving...'; }
     get isProcessing()  { return this.isSavingLine || this.isOcrProcessing; }
     get processingMessage() {
         if (this.isOcrProcessing) return 'Reading bill, extracting data...';
@@ -70,7 +75,10 @@ export default class TravelExpenseLines extends LightningElement {
     }
 
     connectedCallback() {
-        loadScript(this, JSPDF).catch(e => console.error('jsPDF load failed', e));
+        this.jsPdfLoading = true;
+        loadScript(this, JSPDF)
+            .then(() => { this.jsPdfLoading = false; })
+            .catch(e => { this.jsPdfLoading = false; console.error('jsPDF load failed', e); });
     }
 
     @wire(getPicklistValues, { recordTypeId: '$recordTypeId', fieldApiName: EXPENSE_TYPE_FIELD })
@@ -93,7 +101,7 @@ export default class TravelExpenseLines extends LightningElement {
             expenseType: '', amount: null, currency: '', taxCode: '',
             regionCode: '', townName: '', grade: '', gradeClass: '',
             fromDate: null, toDate: null, description: '', location: '',
-            gstinNo: '', billFile: null
+            gstinNo: '', billFile: null, billBase64: null, billContentType: null
         };
     }
 
@@ -162,8 +170,9 @@ export default class TravelExpenseLines extends LightningElement {
         if (!this.validateNewLine()) return;
         this.isSavingLine = true;
         this.addLineError = '';
+        let lineId = null;
         try {
-            const lineId = await saveExpenseLine({
+            lineId = await saveExpenseLine({
                 expenseId:    this.expenseId,
                 expenseName:  this.expenseName || 'EXP',
                 expenseType:  this.newLine.expenseType,
@@ -177,41 +186,61 @@ export default class TravelExpenseLines extends LightningElement {
                 location:     this.newLine.location || null,
                 gstinNo:      this.newLine.gstinNo || null
             });
-
-            if (this.newLine.billFile) await this.uploadFile(this.newLine.billFile, lineId);
-
-            const expTypeLabel = this.expenseTypeOptions.find(o => o.value === this.newLine.expenseType);
-            this.lines = [...this.lines, {
-                sNo:              String(this.lines.length + 1).padStart(3, '0'),
-                sfId:             lineId,
-                lineName:         `${this.expenseName || 'EXP'}-${this.newLine.expenseType}-${this.newLine.amount}`,
-                expenseType:      this.newLine.expenseType,
-                expenseTypeLabel: expTypeLabel ? expTypeLabel.label : this.newLine.expenseType,
-                amount:           parseFloat(this.newLine.amount),
-                currency:         this.newLine.currency,
-                taxCode:          this.newLine.taxCode,
-                regionCode:       this.newLine.regionCode,
-                townName:         this.newLine.townName,
-                grade:            this.newLine.grade,
-                gradeClass:       this.newLine.gradeClass,
-                fromDate:         this.newLine.fromDate,
-                toDate:           this.newLine.toDate,
-                description:      this.newLine.description,
-                location:         this.newLine.location,
-                gstinNo:          this.newLine.gstinNo,
-                hasError:         false,
-                sapErrorMessage:  '',
-                rowClass:         'line-row',
-                billCount:        this.newLine.billFile ? 1 : 0
-            }];
-            this.visibleLines = this.lines.slice(0, this.pageSize);
-            this.isAddLineOpen = false;
-            this.showToast('Expense Added!', `${this.newLine.expenseType} — ${this.newLine.currency} ${this.newLine.amount} added.`, 'success');
         } catch (error) {
             this.addLineError = this.getFriendlyError(error);
-        } finally {
             this.isSavingLine = false;
+            return;
         }
+
+        // Line saved — now try bill upload separately so failure doesn't block the saved line
+        let billUploaded = false;
+        if (this.newLine.billFile) {
+            try {
+                if (this.newLine.billBase64) {
+                    await saveBillAttachment({
+                        recordId:    lineId,
+                        fileName:    this.newLine.billFile.name.replace(/\.[^.]+$/, '') + '.pdf',
+                        base64Data:  this.newLine.billBase64,
+                        contentType: this.newLine.billContentType
+                    });
+                } else {
+                    await this.uploadFile(this.newLine.billFile, lineId);
+                }
+                billUploaded = true;
+            } catch (uploadError) {
+                // Line is saved — just warn about bill, do not block
+                this.showToast('Line Saved', 'Expense saved but bill upload failed. You can attach it later.', 'warning');
+            }
+        }
+
+        const expTypeLabel = this.expenseTypeOptions.find(o => o.value === this.newLine.expenseType);
+        this.lines = [...this.lines, {
+            sNo:              String(this.lines.length + 1).padStart(3, '0'),
+            sfId:             lineId,
+            lineName:         `${this.expenseName || 'EXP'}-${this.newLine.expenseType}-${this.newLine.amount}`,
+            expenseType:      this.newLine.expenseType,
+            expenseTypeLabel: expTypeLabel ? expTypeLabel.label : this.newLine.expenseType,
+            amount:           parseFloat(this.newLine.amount),
+            currency:         this.newLine.currency,
+            taxCode:          this.newLine.taxCode,
+            regionCode:       this.newLine.regionCode,
+            townName:         this.newLine.townName,
+            grade:            this.newLine.grade,
+            gradeClass:       this.newLine.gradeClass,
+            fromDate:         this.newLine.fromDate,
+            toDate:           this.newLine.toDate,
+            description:      this.newLine.description,
+            location:         this.newLine.location,
+            gstinNo:          this.newLine.gstinNo,
+            hasError:         false,
+            sapErrorMessage:  '',
+            rowClass:         'line-row',
+            billCount:        (this.newLine.billFile && billUploaded) ? 1 : 0
+        }];
+        this.visibleLines = this.lines.slice(0, this.pageSize);
+        this.isAddLineOpen = false;
+        this.isSavingLine = false;
+        this.showToast('Expense Added!', `${this.newLine.expenseType} — ${this.newLine.currency} ${this.newLine.amount} added.`, 'success');
     }
 
     // ─── Edit Line ───
@@ -287,12 +316,23 @@ export default class TravelExpenseLines extends LightningElement {
     }
 
     // ─── Delete Line ───
-    async handleDeleteLine(event) {
+    handleDeleteLine(event) {
         const sNo = event.currentTarget.dataset.sno;
+        this.pendingDeleteSNo = sNo;
+        this.isDeleteConfirmOpen = true;
+    }
+
+    handleDeleteCancel() {
+        this.isDeleteConfirmOpen = false;
+        this.pendingDeleteSNo = null;
+    }
+
+    async handleDeleteConfirm() {
+        const sNo = this.pendingDeleteSNo;
+        this.isDeleteConfirmOpen = false;
+        this.pendingDeleteSNo = null;
         const line = this.lines.find(l => l.sNo === sNo);
         if (!line) return;
-        // eslint-disable-next-line no-alert
-        if (!confirm(`Delete this expense?\n\nType: ${line.expenseType}\nAmount: ${line.currency || ''} ${line.amount}\n\nThis cannot be undone.`)) return;
         try {
             await deleteExpenseLine({ lineId: line.sfId });
             this.lines = this.lines.filter(l => l.sNo !== sNo)
@@ -307,13 +347,17 @@ export default class TravelExpenseLines extends LightningElement {
     // ─── Validation ───
     validateNewLine() {
         const errors = [];
-        if (!this.newLine.expenseType)                         errors.push('Expense Type is required');
-        if (!this.newLine.amount || this.newLine.amount <= 0)  errors.push('Amount must be greater than zero');
-        if (!this.newLine.currency)                            errors.push('Currency is required');
-        if (!this.newLine.fromDate)                            errors.push('From Date is required');
-        if (!this.newLine.toDate)                              errors.push('To Date is required');
+        if (!this.newLine.expenseType)                        errors.push('Expense Type is required');
+        if (!this.newLine.amount || this.newLine.amount <= 0) errors.push('Amount must be greater than zero');
+        if (!this.newLine.currency)                           errors.push('Currency is required');
+        if (!this.newLine.fromDate)                           errors.push('From Date is required');
+        if (!this.newLine.toDate)                             errors.push('To Date is required');
         if (this.newLine.fromDate && this.newLine.toDate && this.newLine.toDate < this.newLine.fromDate)
             errors.push('To Date cannot be before From Date');
+        if (this.startDate && this.newLine.fromDate && this.newLine.fromDate < this.startDate.substring(0, 10))
+            errors.push(`From Date cannot be before trip start date (${this.startDate.substring(0, 10)})`);
+        if (this.endDate && this.newLine.toDate && this.newLine.toDate > this.endDate.substring(0, 10))
+            errors.push(`To Date cannot be after trip end date (${this.endDate.substring(0, 10)})`);
         if (errors.length > 0) { this.addLineError = errors.join(' • '); return false; }
         return true;
     }
@@ -325,6 +369,12 @@ export default class TravelExpenseLines extends LightningElement {
         if (!this.editLine.currency)                             errors.push('Currency is required');
         if (!this.editLine.fromDate)                             errors.push('From Date is required');
         if (!this.editLine.toDate)                               errors.push('To Date is required');
+        if (this.editLine.fromDate && this.editLine.toDate && this.editLine.toDate < this.editLine.fromDate)
+            errors.push('To Date cannot be before From Date');
+        if (this.startDate && this.editLine.fromDate && this.editLine.fromDate < this.startDate.substring(0, 10))
+            errors.push(`From Date cannot be before trip start date (${this.startDate.substring(0, 10)})`);
+        if (this.endDate && this.editLine.toDate && this.editLine.toDate > this.endDate.substring(0, 10))
+            errors.push(`To Date cannot be after trip end date (${this.endDate.substring(0, 10)})`);
         if (errors.length > 0) { this.addLineError = errors.join(' • '); return false; }
         return true;
     }
@@ -342,21 +392,36 @@ export default class TravelExpenseLines extends LightningElement {
 
     // ─── Bill Handling ───
     handleModalAttachClick() {
-        const input = this.template.querySelector('input[data-type="modal-attach"]');
-        if (input) input.click();
+        this.pendingFileType = 'modal-attach';
+        this.isExpensePickerOpen = true;
     }
 
     handleModalCaptureClick() {
-        const type = this.isMobile ? 'modal-capture' : 'modal-attach';
-        const input = this.template.querySelector(`input[data-type="${type}"]`);
+        this.pendingFileType = this.isMobile ? 'modal-capture' : 'modal-attach';
+        this.isExpensePickerOpen = true;
+    }
+
+    handleExpensePickerSelect(event) {
+        const picked = event.currentTarget.dataset.value;
+        this.newLine = { ...this.newLine, expenseType: picked };
+        this.isExpensePickerOpen = false;
+        const input = this.template.querySelector(`input[data-type="${this.pendingFileType}"]`);
         if (input) input.click();
+    }
+
+    handleExpensePickerClose() {
+        this.isExpensePickerOpen = false;
+    }
+
+    stopPropagation(event) {
+        event.stopPropagation();
     }
 
     handleModalBillFile(event) {
         const files = Array.from(event.target.files);
         if (!files.length) return;
         const file = files[0];
-        this.newLine = { ...this.newLine, billFile: file };
+        this.newLine = { ...this.newLine, billFile: file, billBase64: null, billContentType: null };
         this.runOCR(file);
     }
 
@@ -364,11 +429,11 @@ export default class TravelExpenseLines extends LightningElement {
         this.isOcrProcessing = true;
         this.addLineError = '';
         try {
-            // Convert image to compressed JPEG via canvas before sending
-            // This ensures clean base64, reduces size, and fixes mobile corruption
             const { base64, contentType } = await this.prepareImage(file);
 
-            // Step 1: Get token
+            // Store prepared base64 so Save uses this instead of re-reading raw file
+            this.newLine = { ...this.newLine, billBase64: base64, billContentType: contentType };
+
             const token = await getOCRToken();
 
             // Step 2: Digitize
@@ -407,19 +472,18 @@ export default class TravelExpenseLines extends LightningElement {
                 token:            token
             });
 
-            // Auto-fill only empty fields
             let updated = { ...this.newLine };
-if (result.amount)      updated.amount      = result.amount;
-if (result.date)        updated.fromDate    = result.date;
-if (result.date)        updated.toDate      = result.date;
-if (result.gstin)       updated.gstinNo     = result.gstin;
-if (result.currency)    updated.currency    = result.currency;   // always overwrite
-if (result.taxCode)     updated.taxCode     = result.taxCode;    // always overwrite
-if (result.expenseType) updated.expenseType = result.expenseType; // always overwrite
-if (result.description && !updated.description) updated.description = result.description;
-if (result.location    && !updated.location)    updated.location    = result.location;
-if (result.regionCode  && !updated.regionCode)  updated.regionCode  = result.regionCode;
-this.newLine = updated;
+            if (result.amount)                          updated.amount      = result.amount;
+            if (result.date)                            updated.fromDate    = result.date;
+            if (result.date)                            updated.toDate      = result.date;
+            if (result.gstin)                           updated.gstinNo     = result.gstin;
+            if (result.currency)                        updated.currency    = result.currency;
+            if (result.taxCode)                         updated.taxCode     = result.taxCode;
+            if (result.description && !updated.description) updated.description = result.description;
+            if (result.location    && !updated.location)    updated.location    = result.location;
+            if (result.regionCode  && !updated.regionCode)  updated.regionCode  = result.regionCode;
+            // expenseType intentionally NOT overwritten — user selects via picker
+            this.newLine = updated;
 
             if (result.amount || result.date || result.gstin) {
                 this.showToast('Bill Scanned!', 'Data extracted. Please verify before saving.', 'success');
@@ -427,66 +491,70 @@ this.newLine = updated;
                 this.showToast('Bill Attached', 'No data extracted. Please fill fields manually.', 'info');
             }
         } catch (e) {
-            this.showToast('Bill Attached', 'Auto-fill failed: ' + (e.body?.message || e.message || 'Unknown error'), 'warning');
+            const raw = e.body?.message || e.message || '';
+            let friendly = 'Could not read bill automatically. Please fill fields manually.';
+            if (raw.includes('Token'))        friendly = 'Connection to bill reader failed. Please try again.';
+            if (raw.includes('Digitize'))     friendly = 'Could not read bill. Please take a clearer photo.';
+            if (raw.includes('Digitization')) friendly = 'Bill image quality is too low. Please retake the photo.';
+            if (raw.includes('Extract'))      friendly = 'Bill was read but data could not be extracted. Please fill manually.';
+            if (raw.includes('Poll'))         friendly = 'Bill processing timed out. Please try again.';
+            this.showToast('Bill Attached', friendly, 'warning');
         } finally {
             this.isOcrProcessing = false;
         }
     }
 
-    // Convert any image to compressed JPEG via canvas — fixes mobile corruption and reduces size
     prepareImage(file) {
         return new Promise((resolve, reject) => {
-            // PDFs go straight through — no canvas conversion needed
             if (file.type === 'application/pdf') {
+                // File size guard — 12MB base64 heap limit in Apex
+                if (file.size > 8 * 1024 * 1024) {
+                    reject(new Error('File is too large. Please use a file under 8MB.'));
+                    return;
+                }
                 const reader = new FileReader();
-                reader.onload = () => resolve({
-                    base64:      reader.result.split(',')[1],
-                    contentType: 'application/pdf'
-                });
+                reader.onload = () => resolve({ base64: reader.result.split(',')[1], contentType: 'application/pdf' });
                 reader.onerror = reject;
                 reader.readAsDataURL(file);
                 return;
             }
 
-            // Images: draw on canvas and export as JPEG at 80% quality
+            if (this.jsPdfLoading) {
+                reject(new Error('Bill reader is still loading. Please try again in a moment.'));
+                return;
+            }
+            if (!window.jspdf || !window.jspdf.jsPDF) {
+                reject(new Error('Bill reader failed to load. Please refresh and try again.'));
+                return;
+            }
+
             const img = new Image();
             const objectUrl = URL.createObjectURL(file);
-            // In prepareImage, replace the image section with this:
-img.onload = () => {
-    URL.revokeObjectURL(objectUrl);
-    const MAX = 1600;
-    let w = img.width;
-    let h = img.height;
-    if (w > MAX || h > MAX) {
-        if (w > h) { h = Math.round(h * MAX / w); w = MAX; }
-        else       { w = Math.round(w * MAX / h); h = MAX; }
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width  = w;
-    canvas.height = h;
-    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-
-    // Convert to PDF using jsPDF
-    const imgData = canvas.toDataURL('image/jpeg', 0.8);
-    
-    // A4 size in mm
-    const pdfWidth  = 210;
-    const pdfHeight = Math.round((h / w) * pdfWidth);
-    
-    // eslint-disable-next-line no-undef
-    const pdf = new window.jspdf.jsPDF({
-        orientation: pdfHeight > pdfWidth ? 'portrait' : 'landscape',
-        unit: 'mm',
-        format: [pdfWidth, pdfHeight]
-    });
-    pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
-    const pdfBase64 = pdf.output('datauristring').split(',')[1];
-    
-    resolve({
-        base64:      pdfBase64,
-        contentType: 'application/pdf'
-    });
-};
+            img.onload = () => {
+                URL.revokeObjectURL(objectUrl);
+                const MAX = 1600;
+                let w = img.width;
+                let h = img.height;
+                if (w > MAX || h > MAX) {
+                    if (w > h) { h = Math.round(h * MAX / w); w = MAX; }
+                    else       { w = Math.round(w * MAX / h); h = MAX; }
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width  = w;
+                canvas.height = h;
+                canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                const imgData   = canvas.toDataURL('image/jpeg', 0.8);
+                const pdfWidth  = 210;
+                const pdfHeight = Math.round((h / w) * pdfWidth);
+                // eslint-disable-next-line no-undef
+                const pdf = new window.jspdf.jsPDF({
+                    orientation: pdfHeight > pdfWidth ? 'portrait' : 'landscape',
+                    unit: 'mm',
+                    format: [pdfWidth, pdfHeight]
+                });
+                pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+                resolve({ base64: pdf.output('datauristring').split(',')[1], contentType: 'application/pdf' });
+            };
             img.onerror = reject;
             img.src = objectUrl;
         });
@@ -504,9 +572,6 @@ img.onload = () => {
         const input = this.template.querySelector(`input[data-type="${type}"][data-sno="${sNo}"]`);
         if (input) input.click();
     }
-
-    handleBillAttach(event)  { this.processBillFiles(event); }
-    handleBillCapture(event) { this.processBillFiles(event); }
 
     processBillFiles(event) {
         const sNo = event.target.dataset.sno;
@@ -567,12 +632,30 @@ img.onload = () => {
     }
 
     getFriendlyError(error) {
-        const message = error.body?.message || error.message || 'Something went wrong';
+        let message = error.body?.message || error.message || 'Something went wrong';
         if (message.includes('FIELD_CUSTOM_VALIDATION_EXCEPTION')) {
             const parts = message.split(':');
-            return parts[parts.length - 1].trim();
+            message = parts[parts.length - 1].trim();
         }
         if (message.includes('INSUFFICIENT_ACCESS')) return 'You do not have permission to perform this action.';
+        const fieldMap = {
+            'From_Date__c':       'From Date',
+            'To_Date__c':         'To Date',
+            'Expense_Type__c':    'Expense Type',
+            'Amount__c':          'Amount',
+            'Currency__c':        'Currency',
+            'Tax_Code__c':        'Tax Code',
+            'Region_Code__c':     'Region Code',
+            'Location__c':        'Location',
+            'GSTIN_No__c':        'GSTIN No',
+            'Description__c':     'Description',
+            'Travel_Expense__c':  'Travel Expense'
+        };
+        Object.entries(fieldMap).forEach(([apiName, label]) => {
+            message = message.replace(new RegExp('\\[?' + apiName + '\\]?', 'gi'), label);
+        });
+        // Strip any remaining bare square brackets
+        message = message.replace(/\[([^\]]+)\]/g, '$1');
         return message;
     }
 }

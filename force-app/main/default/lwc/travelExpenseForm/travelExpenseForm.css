@@ -363,3 +363,126 @@
     .submit-btn { width: auto; padding: 0 20px; }
     .status-badge { flex-shrink: 0; white-space: nowrap; }
 }
+
+/* ─── Confirmation Modals ─── */
+.confirm-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 9000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    box-sizing: border-box;
+}
+
+.confirm-box {
+    background: #fff;
+    border-radius: 8px;
+    width: 100%;
+    max-width: 400px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    overflow: hidden;
+}
+
+.confirm-header {
+    background: #2e844a;
+    color: #fff;
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.confirm-header-warning {
+    background: #e07b00;
+}
+
+.confirm-body {
+    padding: 20px 18px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.confirm-trip {
+    font-size: 15px;
+    font-weight: 600;
+    color: #0070d2;
+    margin: 0;
+}
+
+.confirm-detail {
+    font-size: 13px;
+    color: #333;
+    margin: 0;
+}
+
+.confirm-warning {
+    font-size: 12px;
+    color: #c23934;
+    background: #fff8f8;
+    border: 1px solid #f5c6c6;
+    border-radius: 4px;
+    padding: 8px 10px;
+    margin: 0;
+}
+
+.confirm-footer {
+    padding: 12px 18px;
+    border-top: 1px solid #e0e0e0;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.confirm-btn-cancel {
+    height: 32px;
+    padding: 0 16px;
+    background: #fff;
+    color: #333;
+    border: 1px solid #c9c7c5;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: 'Salesforce Sans', Arial, sans-serif;
+}
+
+.confirm-btn-cancel:hover { background: #f3f3f3; }
+
+.confirm-btn-submit {
+    height: 32px;
+    padding: 0 20px;
+    background: #2e844a;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: 'Salesforce Sans', Arial, sans-serif;
+}
+
+.confirm-btn-submit:hover { background: #22633a; }
+
+.confirm-btn-new {
+    height: 32px;
+    padding: 0 20px;
+    background: #e07b00;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: 'Salesforce Sans', Arial, sans-serif;
+}
+
+.confirm-btn-new:hover { background: #c56e00; }

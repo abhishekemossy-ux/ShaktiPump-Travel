@@ -113,7 +113,7 @@ public with sharing class OCRController {
             System.debug('=== file b64 length: ' + cleanBase64.length());
 
             HttpRequest req = new HttpRequest();
-            req.setEndpoint(BASE_URL + '/digitization/start?api-version=1.0');
+            req.setEndpoint(BASE_URL + '/digitization/start?api-version=1.0');  //API which we are using
             req.setMethod('POST');
             req.setHeader('Authorization', 'Bearer ' + token);
             req.setHeader('Content-Type', 'multipart/form-data; boundary=' + boundary);
@@ -236,7 +236,7 @@ public with sharing class OCRController {
                 throw new AuraHandledException('Extract failed (' + res.getStatusCode() + '): ' + res.getBody());
             }
 
-            return parseExtractionResult(res.getBody());
+            return parseExtractionResult(res.getBody(), documentTextJson);
 
         } catch (AuraHandledException e) {
             throw e;
@@ -247,13 +247,25 @@ public with sharing class OCRController {
     }
 
     // ─── Parse extraction response ───
-    private static Map<String, String> parseExtractionResult(String responseBody) {
+    private static Map<String, String> parseExtractionResult(String responseBody, String rawDocumentText) {
         Map<String, String> result = new Map<String, String>{
             'amount' => '', 'date' => '', 'gstin' => '', 'taxCode' => '',
             'currency' => '', 'description' => '', 'location' => '',
             'expenseType' => '', 'regionCode' => ''
         };
         try {
+            // ── Detect currency from raw OCR text — before UiPath strips symbols ──
+            if (!String.isBlank(rawDocumentText)) {
+                String rawUpper = rawDocumentText.toUpperCase();
+                if (rawUpper.contains('USD') || rawUpper.contains('US DOLLAR'))
+                    result.put('currency', 'US Dollar');
+                else if (rawUpper.contains('\u20b9') || rawUpper.contains('INR') ||
+                         rawUpper.contains(' RS ') || rawUpper.contains('RS.') ||
+                         rawUpper.contains('RUPEE'))
+                    result.put('currency', 'Indian Rupee');
+                else if (rawUpper.contains('$'))
+                    result.put('currency', 'US Dollar');
+            }
             Map<String,Object> root             = (Map<String,Object>) JSON.deserializeUntyped(responseBody);
             Map<String,Object> extractionResult = (Map<String,Object>) root.get('extractionResult');
             if (extractionResult == null) return result;
@@ -262,6 +274,19 @@ public with sharing class OCRController {
             if (resultsDoc == null) return result;
 
             List<Object> fields = (List<Object>) resultsDoc.get('Fields');
+            System.debug('╔══ UIPATH RAW FIELDS (' + fields.size() + ' total) ══╗');
+for (Object fieldObj : fields) {
+    Map<String,Object> f     = (Map<String,Object>) fieldObj;
+    String             fName = (String) f.get('FieldName');
+    List<Object>       vals  = (List<Object>) f.get('Values');
+    String             val   = '';
+    if (vals != null && !vals.isEmpty()) {
+        Object vObj = ((Map<String,Object>) vals[0]).get('Value');
+        val = vObj != null ? String.valueOf(vObj) : 'null';
+    }
+    System.debug('║ RAW >> ' + fName + ' = ' + val);
+}
+System.debug('╚══════════════════════════════════════╝');
             if (fields == null) return result;
 
             for (Object fieldObj : fields) {
@@ -277,114 +302,109 @@ public with sharing class OCRController {
 
                 System.debug('=== FIELD: ' + fieldName + ' = ' + value);
 
-                // ── Amount ──
-                if (fieldName == 'Total Amount' || fieldName == 'Invoice Total' ||
-                    fieldName == 'Grand Total'  || fieldName == 'Taxable Amount' ||
-                    fieldName == 'Grand Total Amount' || fieldName == 'Month Charges') {
-                    if (String.isBlank(result.get('amount')))
-                        result.put('amount', value.replaceAll('[^0-9.]', ''));
-
-                // ── Date ──
-                } else if (fieldName == 'Invoice Date' || fieldName == 'Date' ||
-                           fieldName == 'Bill Date'    || fieldName == 'Tax Invoice Date') {
-                    if (String.isBlank(result.get('date')))
-                        result.put('date', formatDate(value));
+                // ── Match by keyword in field NAME (handles any UiPath template variation) ──
+                String fn = fieldName.toLowerCase();
 
                 // ── GSTIN ──
-                } else if (fieldName == 'Vendor GSTIN'   || fieldName == 'GSTIN' ||
-                           fieldName == 'Supplier GSTIN' || fieldName == 'Buyer GSTIN' ||
-                           fieldName == 'Recipient GSTIN') {
-                    if (String.isBlank(result.get('gstin')))
-                        result.put('gstin', value);
+                if (fn.contains('gstin') || fn.contains('gst number') || fn.contains('gst no') ||
+                    fn.contains('tax number') || fn.contains('tax id') || fn.contains('vat number')) {
+                    if (String.isBlank(result.get('gstin'))) result.put('gstin', value.replaceAll('[^A-Z0-9a-z]', '').toUpperCase());
+
+                // ── Amount — prefer net/base amount over grand total ──
+                } else if (fn.contains('net amount') || fn.contains('net payable') || fn.contains('taxable amount')) {
+                    // Net amount = base before tax — highest priority, always overwrite
+                    result.put('amount', value.replaceAll('[^0-9.]', ''));
+
+                } else if ((fn.contains('grand total') || fn.contains('invoice total') || fn.contains('invoice value') ||
+                            fn.contains('total amount') || fn.contains('month charges')) &&
+                           !fn.contains('tax') && !fn.contains('cgst') && !fn.contains('sgst') &&
+                           !fn.contains('igst') && !fn.contains('discount') && !fn.contains('advance')) {
+                    // Grand total — only fill if net amount not already set
+                    if (String.isBlank(result.get('amount'))) result.put('amount', value.replaceAll('[^0-9.]', ''));
+
+                // ── Date ──
+                } else if ((fn.contains('invoice date') || fn.contains('bill date') ||
+                            fn.contains('tax invoice date') || fn == 'date') &&
+                           !fn.contains('due') && !fn.contains('expiry') && !fn.contains('po date') &&
+                           !fn.contains('delivery') && !fn.contains('supply')) {
+                    if (String.isBlank(result.get('date'))) result.put('date', formatDate(value));
+
+                // ── Tax Code — only set if mapTaxCode returns non-blank ──
+                } else if (fn.contains('tax rate')     || fn.contains('gst rate')     || fn.contains('tax type')    ||
+                           fn.contains('tax code')     || fn.contains('igst rate')    || fn.contains('cgst rate')   ||
+                           fn.contains('sgst rate')    || fn.contains('gst type')     || fn.contains('tax percent') ||
+                           fn.contains('igst percent') || fn.contains('cgst percent') || fn.contains('sgst percent') ||
+                           fn.contains('gst percent')  || fn == 'igst' || fn == 'cgst' || fn == 'sgst') {
+                    if (String.isBlank(result.get('taxCode'))) {
+                        String tc = mapTaxCode(value);
+                        if (!String.isBlank(tc)) result.put('taxCode', tc);
+                    }
 
                 // ── Currency ──
-                } else if (fieldName == 'currency' || fieldName == 'Currency' || fieldName == 'Currency Code') {
+                } else if (fn.contains('currency')) {
                     result.put('currency', mapCurrency(value));
 
-                // ── Tax Code ──
-                } else if (fieldName == 'Tax Type'         || fieldName == 'Tax Code' ||
-           fieldName == 'Tax Code Applied' || fieldName == 'GST Type' ||
-           fieldName == 'Tax Rate'         || fieldName == 'IGST Rate' ||
-           fieldName == 'GST Rate'         || fieldName == 'Tax Amount' ||
-           fieldName == 'IGST Percentage'  || fieldName == 'CGST Percentage' ||
-           fieldName == 'SGST Percentage'  || fieldName == 'GST Percentage') {
-                    if (String.isBlank(result.get('taxCode')))
-                        result.put('taxCode', mapTaxCode(value));
+                // ── Location — billing/buyer address overwrites vendor address ──
+                } else if (fn.contains('billing address') || fn.contains('ship to address') ||
+                           fn.contains('buyer address')   || fn.contains('customer address') ||
+                           fn.contains('delivery address') || fn.contains('shipping address')) {
+                    result.put('location', value);
+                    String pincode = mapRegionFromPincode(value);
+                    if (!String.isBlank(pincode)) result.put('regionCode', pincode);
 
-                // ── Expense Type ──
-                } else if (fieldName == 'Document Type' || fieldName == 'Invoice Type' ||
-                           fieldName == 'Category'      || fieldName == 'Service Type' ||
-                           fieldName == 'Supply Type'   || fieldName == 'Expense Type') {
-                    if (String.isBlank(result.get('expenseType')))
-                        result.put('expenseType', mapExpenseType(value));
-
-                // ── Location — full address string ──
-                } else if (fieldName == 'Vendor Address'  || fieldName == 'Supplier Address' ||
-                           fieldName == 'Billing Address' || fieldName == 'Ship To Address'  ||
-                           fieldName == 'Vendor City'     || fieldName == 'Location'         ||
-                           fieldName == 'Place of Supply' || fieldName == 'Address') {
-                    if (String.isBlank(result.get('location')))
-                        result.put('location', value);
-                    // Also extract pincode for regionCode
+                } else if (fn.contains('vendor address') || fn.contains('supplier address') ||
+                           fn.contains('vendor city')     || fn == 'location' ||
+                           fn.contains('place of supply') || fn == 'address') {
+                    if (String.isBlank(result.get('location'))) result.put('location', value);
                     if (String.isBlank(result.get('regionCode'))) {
                         String pincode = mapRegionFromPincode(value);
                         if (!String.isBlank(pincode)) result.put('regionCode', pincode);
                     }
 
                 // ── Description ──
-                } else if (fieldName == 'Description'      || fieldName == 'Item Description' ||
-                           fieldName == 'Goods Description' || fieldName == 'Particulars'     ||
-                           fieldName == 'Narration'         || fieldName == 'Product Description' ||
-                           fieldName == 'Services Description') {
-                    if (String.isBlank(result.get('description')))
-                        result.put('description', value);
+                } else if ((fn.contains('description') || fn.contains('particulars') ||
+                            fn.contains('narration')   || fn.contains('goods description') ||
+                            fn.contains('services description') || fn.contains('product description')) &&
+                           !fn.contains('code') && !fn.contains('number') && !fn.contains('no.') && !fn.contains('count')) {
+                    if (String.isBlank(result.get('description'))) result.put('description', value);
                 }
             }
-            // ── Auto-detect Expense Type from all field values if not found ──
-if (String.isBlank(result.get('expenseType'))) {
-    String allValues = '';
-    for (Object fieldObj : fields) {
-        Map<String,Object> f2   = (Map<String,Object>) fieldObj;
-        List<Object>       vals = (List<Object>) f2.get('Values');
-        if (vals == null || vals.isEmpty()) continue;
-        Object vObj = ((Map<String,Object>) vals[0]).get('Value');
-        String v    = vObj != null ? String.valueOf(vObj) : '';
-        if (!String.isBlank(v) && v != 'null') allValues += ' ' + v.toLowerCase();
-    }
-    String mapped = mapExpenseType(allValues);
-    if (!String.isBlank(mapped)) result.put('expenseType', mapped);
-}
 
-// ── Default currency to INR ──
-if (String.isBlank(result.get('currency'))) result.put('currency', 'Indian Rupee');
-
-            // ── Default currency to INR ──
+            // ── Default currency to INR if nothing detected ──
             if (String.isBlank(result.get('currency'))) result.put('currency', 'Indian Rupee');
 
-            // ── Auto-build description from vendor name if not extracted ──
+            // ── Auto-build description from vendor name if still blank ──
             if (String.isBlank(result.get('description'))) {
                 String vendorName = '';
-                String docType    = '';
                 for (Object fieldObj : fields) {
-                    Map<String,Object> f2   = (Map<String,Object>) fieldObj;
-                    String             fName = (String) f2.get('FieldName');
+                    Map<String,Object> f2    = (Map<String,Object>) fieldObj;
+                    String             fName = ((String) f2.get('FieldName')).toLowerCase();
                     List<Object>       vals  = (List<Object>) f2.get('Values');
                     if (vals == null || vals.isEmpty()) continue;
                     Object vObj = ((Map<String,Object>) vals[0]).get('Value');
                     String v    = vObj != null ? String.valueOf(vObj) : '';
                     if (String.isBlank(v) || v == 'null') continue;
-                    if (fName == 'Vendor Name' || fName == 'Supplier Name') vendorName = v;
-                    if (fName == 'Document Type' || fName == 'Invoice Type') docType = v;
+                    if (fName.contains('vendor name') || fName.contains('supplier name') || fName.contains('party name'))
+                        vendorName = v;
                 }
-                String autoDesc = '';
-                if (!String.isBlank(vendorName)) autoDesc += 'Bill from ' + vendorName;
-                if (!String.isBlank(docType))    autoDesc += (String.isBlank(autoDesc) ? '' : ' - ') + docType;
-                if (!String.isBlank(autoDesc))   result.put('description', autoDesc);
+                if (!String.isBlank(vendorName)) result.put('description', 'Bill from ' + vendorName);
             }
 
         } catch (Exception e) {
-            System.debug('=== PARSE ERROR: ' + e.getMessage());
+            System.debug('=== PARSE ERROR: ' + e.getMessage() + ' | ' + e.getStackTraceString());
         }
+
+        System.debug('╔══ OUR MAPPED VALUES ══╗');
+System.debug('║ amount      = ' + result.get('amount'));
+System.debug('║ date        = ' + result.get('date'));
+System.debug('║ gstin       = ' + result.get('gstin'));
+System.debug('║ currency    = ' + result.get('currency'));
+System.debug('║ taxCode     = ' + result.get('taxCode'));
+System.debug('║ expenseType = ' + result.get('expenseType'));
+System.debug('║ location    = ' + result.get('location'));
+System.debug('║ regionCode  = ' + result.get('regionCode'));
+System.debug('║ description = ' + result.get('description'));
+System.debug('╚═══════════════════════╝');
         return result;
     }
 
@@ -409,61 +429,54 @@ private static String mapExpenseType(String uipathValue) {
     if (String.isBlank(uipathValue)) return '';
     String v = uipathValue.toLowerCase();
     if (v.contains('flight') || v.contains('airline') || v.contains('air fare') || v.contains('airfare'))
-        return '1007 - Air Fare';
-    if (v.contains('train') || v.contains('rail'))
-        return '1008 - Train';
-    if (v.contains('bus'))
-        return '1009 - Bus';
-    if (v.contains('taxi') || v.contains('cab') || v.contains('uber') || v.contains('auto') || v.contains('rickshaw'))
-        return '1010 - Taxi';
-    if (v.contains('local conveyance') || v.contains('conveyance'))
-        return '1001 - Local Conveyance';
+        return 'Flight';
     if (v.contains('hotel') || v.contains('lodge') || v.contains('lodging') || v.contains('boarding') ||
         v.contains('accommodation') || v.contains('room') || v.contains('stay'))
-        return '1000 - Lodging / Boarding';
+        return 'Stay';
     if (v.contains('food') || v.contains('meal') || v.contains('restaurant') ||
         v.contains('dining') || v.contains('cafe') || v.contains('canteen'))
-        return '1006 - Entertainment';
-    if (v.contains('stationery') || v.contains('stationary') || v.contains('office supply'))
-        return '1004 - Stationery Charges';
-    if (v.contains('communication') || v.contains('phone') || v.contains('mobile') || v.contains('internet'))
-        return '1005 - Communication';
-    if (v.contains('logistic') || v.contains('supply') || v.contains('installation') ||
-        v.contains('transport') || v.contains('freight') || v.contains('cargo') || v.contains('courier'))
-        return '1003 - Others';
-    return '';
+        return 'Food';
+    if (v.contains('travel') || v.contains('train') || v.contains('bus') || v.contains('taxi') ||
+        v.contains('cab') || v.contains('uber') || v.contains('transport') || v.contains('rail'))
+        return 'Travel';
+    return 'Others';
 }
 
-// ── Currency Mapping by symbol or name ──
+// ── Currency Mapping ──
 private static String mapCurrency(String uipathValue) {
-    if (String.isBlank(uipathValue)) return 'Indian Rupee'; // default
-    String v = uipathValue.toUpperCase();
-    if (v.contains('₹')      || v.contains('INR') || 
-        v.contains('RS')     || v.contains('RUPEE'))  return 'Indian Rupee';
-    if (v.contains('$')      || v.contains('USD') || 
-        v.contains('DOLLAR'))                          return 'US Dollar';
-    return 'Indian Rupee'; // default to INR
+    if (String.isBlank(uipathValue)) return 'Indian Rupee';
+    String v = uipathValue.toUpperCase().trim();
+    if (v == 'INR' || v == 'RS' || v == 'RS.' || v == '\u20b9' ||
+        v.contains('RUPEE') || v.contains('INDIAN RUPEE'))
+        return 'Indian Rupee';
+    if (v == 'USD' || v == '$' || v.contains('US DOLLAR'))
+        return 'US Dollar';
+    return 'Indian Rupee';
 }
 
 // ── Tax Code Mapping ──
 private static String mapTaxCode(String uipathValue) {
     if (String.isBlank(uipathValue)) return '';
     String v = uipathValue.toUpperCase().trim();
-    
-    // Direct number check — UiPath returns just "18" or "5"
-    if (v == '5'  || v == '5.0')  return 'G6 - GST IGST 5%';
+
+    // 1. Exact number — UiPath returns just "5" or "18"
+    if (v == '5' || v == '5.0')   return 'G6 - GST IGST 5%';
     if (v == '18' || v == '18.0') return 'G1 - GST IGST 18%';
-    
-    // With % sign
-    if (v.contains('5%'))  return 'G6 - GST IGST 5%';
-    if (v.contains('18%')) return 'G1 - GST IGST 18%';
-    
-    // Any GST keyword — default 18%
-    if (v.contains('GST') || v.contains('IGST') || 
-        v.contains('CGST')|| v.contains('SGST') || 
-        v.contains('TAX')) return 'G1 - GST IGST 18%';
-    
-    return 'G1 - GST IGST 18%'; // always default 18%
+
+    // 2. Regex — extract first number before % e.g. "18%", "Tax Amount (18%): $6,715", "IGST @5%"
+    Pattern pct = Pattern.compile('(\\d+)\\s*%');
+    Matcher m   = pct.matcher(v);
+    if (m.find()) {
+        Integer rate = Integer.valueOf(m.group(1));
+        return rate == 5 ? 'G6 - GST IGST 5%' : 'G1 - GST IGST 18%';
+    }
+
+    // 3. No % found — only return a value if there is a GST keyword, else return blank
+    if (v.contains('GST') || v.contains('IGST') || v.contains('CGST') || v.contains('SGST'))
+        return 'G1 - GST IGST 18%';
+
+    // 4. Pure number with no % — could be an amount, do NOT default
+    return '';
 }
 // ── Region from Pincode ──
 private static String mapRegionFromPincode(String uipathValue) {

@@ -165,8 +165,7 @@
                         expense-id={expenseId}
                         expense-name={expenseNumber}
                         is-locked={isLocked}
-                        onneedsave={handleNeedSave}
-                        onlinesready={handleLinesReady}>
+                        onneedsave={handleNeedSave}>
                     </c-travel-expense-lines>
                 </div>
 
@@ -174,4 +173,46 @@
 
         </div>
     </div>
+
+    <!-- Submit Confirmation Modal -->
+    <template if:true={isSubmitConfirmOpen}>
+        <div class="confirm-overlay">
+            <div class="confirm-box">
+                <div class="confirm-header">
+                    <lightning-icon icon-name="utility:check" size="small" variant="inverse"></lightning-icon>
+                    <span>Submit Expense Report</span>
+                </div>
+                <div class="confirm-body">
+                    <p class="confirm-trip">{expenseNumber}</p>
+                    <p class="confirm-detail">{submitLineCount} expense line(s) will be submitted.</p>
+                    <p class="confirm-warning">Once submitted, you cannot add or edit expense lines.</p>
+                </div>
+                <div class="confirm-footer">
+                    <button type="button" class="confirm-btn-cancel" onclick={handleSubmitCancel}>Cancel</button>
+                    <button type="button" class="confirm-btn-submit" onclick={handleSubmitConfirm}>Submit</button>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Start New Confirmation Modal -->
+    <template if:true={isStartNewConfirmOpen}>
+        <div class="confirm-overlay">
+            <div class="confirm-box">
+                <div class="confirm-header confirm-header-warning">
+                    <lightning-icon icon-name="utility:warning" size="small" variant="inverse"></lightning-icon>
+                    <span>Start New Trip?</span>
+                </div>
+                <div class="confirm-body">
+                    <p class="confirm-detail">You have an unfinished trip saved.</p>
+                    <p class="confirm-warning">Starting new will NOT delete it — you can continue it later from the active session banner.</p>
+                </div>
+                <div class="confirm-footer">
+                    <button type="button" class="confirm-btn-cancel" onclick={handleStartNewCancel}>Cancel</button>
+                    <button type="button" class="confirm-btn-new" onclick={handleStartNewConfirm}>Start New</button>
+                </div>
+            </div>
+        </div>
+    </template>
+
 </template>
