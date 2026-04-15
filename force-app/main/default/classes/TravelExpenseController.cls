@@ -37,7 +37,9 @@ public with sharing class TravelExpenseController {
                     line.Travel_Expense__c = header.Id;
                 }
             }
-            upsert lines;
+            if (!lines.isEmpty()) {
+                upsert lines;
+            }
 
             Map<String, String> result = new Map<String, String>();
             result.put('headerId', header.Id);

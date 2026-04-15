@@ -6,12 +6,7 @@
                 <!-- Header -->
                 <div class="modal-header">
                     <span>Select Region</span>
-                    <lightning-button-icon
-                        icon-name="utility:close"
-                        onclick={handleClose}
-                        variant="bare"
-                        alternative-text="Close">
-                    </lightning-button-icon>
+                    <button type="button" class="modal-close-btn" onclick={handleClose} title="Close">&#x2715;</button>
                 </div>
 
                 <!-- 3 Filters: State + District + Tehsil -->

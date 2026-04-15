@@ -155,14 +155,17 @@ export default class TravelExpenseForm extends LightningElement {
     // ─── Dismiss banner, start fresh ───
     handleStartNew() {
         this.isStartNewConfirmOpen = true;
+        document.body.style.overflow = 'hidden';
     }
 
     handleStartNewCancel() {
         this.isStartNewConfirmOpen = false;
+        document.body.style.overflow = '';
     }
 
     handleStartNewConfirm() {
         this.isStartNewConfirmOpen = false;
+        document.body.style.overflow = '';
         this._draftRecord = null;
         this.showSessionBanner = false;
         this.status = null;
@@ -286,14 +289,17 @@ export default class TravelExpenseForm extends LightningElement {
             return;
         }
         this.isSubmitConfirmOpen = true;
+        document.body.style.overflow = 'hidden';
     }
 
     handleSubmitCancel() {
         this.isSubmitConfirmOpen = false;
+        document.body.style.overflow = '';
     }
 
     async handleSubmitConfirm() {
         this.isSubmitConfirmOpen = false;
+        document.body.style.overflow = '';
         this.isLoading = true;
         try {
             await submitSession({ expenseId: this.expenseId });

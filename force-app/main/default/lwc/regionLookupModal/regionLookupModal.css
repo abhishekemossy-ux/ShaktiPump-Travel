@@ -39,6 +39,19 @@
     flex-shrink: 0;
 }
 
+.modal-close-btn {
+    background: transparent;
+    border: none;
+    color: #fff;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 2px;
+    opacity: 0.9;
+}
+
+.modal-close-btn:hover { opacity: 1; }
+
 .modal-filters {
     display: grid;
     grid-template-columns: 1fr 1fr 1fr;

@@ -12,7 +12,6 @@ import deleteExpenseLine from '@salesforce/apex/TravelExpenseController.deleteEx
 import getBillCounts from '@salesforce/apex/TravelExpenseController.getBillCounts';
 import getAttachments from '@salesforce/apex/TravelExpenseController.getAttachments';
 import deleteAttachment from '@salesforce/apex/TravelExpenseController.deleteAttachment';
-import getOCRToken from '@salesforce/apex/OCRController.getOCRToken';
 import digitizeDocument from '@salesforce/apex/OCRController.digitizeDocument';
 import pollDigitizationResult from '@salesforce/apex/OCRController.pollDigitizationResult';
 import extractFields from '@salesforce/apex/OCRController.extractFields';
@@ -53,7 +52,7 @@ export default class TravelExpenseLines extends LightningElement {
     get isProcessing()  { return this.isSavingLine || this.isOcrProcessing; }
     get processingMessage() {
         if (this.isOcrProcessing) return 'Reading bill, extracting data...';
-        if (this.newLine && this.newLine.billFile) return 'Uploading bill, please wait...';
+        if (this.newLine && this.newLine.billFiles && this.newLine.billFiles.length) return 'Uploading bill, please wait...';
         return 'Saving...';
     }
     get expenseTypeOptionsWithSelected() {
@@ -106,7 +105,7 @@ export default class TravelExpenseLines extends LightningElement {
             expenseType: '', amount: null, currency: '', taxCode: '',
             regionCode: '', townName: '', grade: '', gradeClass: '',
             fromDate: null, toDate: null, description: '', location: '',
-            gstinNo: '', billFile: null, billBase64: null, billContentType: null
+            gstinNo: '', billFiles: [], billBase64: null, billContentType: null
         };
     }
 
@@ -171,11 +170,20 @@ export default class TravelExpenseLines extends LightningElement {
         this.newLine = this.emptyLine();
         this.addLineError = '';
         this.isAddLineOpen = true;
+        document.body.style.overflow = 'hidden';
+        Promise.resolve().then(() => {
+            this.template.querySelectorAll('.add-modal-container select.modal-select').forEach(sel => {
+                const field = sel.dataset.field;
+                const val = field ? (this.newLine[field] || '') : '';
+                sel.value = val;
+            });
+        });
     }
 
     handleCloseAddLine() {
         this.isAddLineOpen = false;
         this.addLineError = '';
+        document.body.style.overflow = '';
     }
 
     handleModalFieldChange(event) {
@@ -209,24 +217,30 @@ export default class TravelExpenseLines extends LightningElement {
             return;
         }
 
-        // Line saved — now try bill upload separately so failure doesn't block the saved line
+        // Upload all bill files
         let billUploaded = false;
-        if (this.newLine.billFile) {
-            try {
-                if (this.newLine.billBase64) {
-                    await saveBillAttachment({
-                        recordId:    lineId,
-                        fileName:    this.newLine.billFile.name.replace(/\.[^.]+$/, '') + '.pdf',
-                        base64Data:  this.newLine.billBase64,
-                        contentType: this.newLine.billContentType
-                    });
-                } else {
-                    await this.uploadFile(this.newLine.billFile, lineId);
+        if (this.newLine.billFiles && this.newLine.billFiles.length) {
+            for (let i = 0; i < this.newLine.billFiles.length; i++) {
+                const billFile = this.newLine.billFiles[i];
+                const isLastFile = i === this.newLine.billFiles.length - 1;
+                try {
+                    if (isLastFile && this.newLine.billBase64) {
+                        // Last file was OCR-processed — use the prepared base64
+                        // eslint-disable-next-line no-await-in-loop
+                        await saveBillAttachment({
+                            recordId:    lineId,
+                            fileName:    billFile.name.replace(/\.[^.]+$/, '') + '.pdf',
+                            base64Data:  this.newLine.billBase64,
+                            contentType: this.newLine.billContentType
+                        });
+                    } else {
+                        // eslint-disable-next-line no-await-in-loop
+                        await this.uploadFile(billFile, lineId);
+                    }
+                    billUploaded = true;
+                } catch (uploadError) {
+                    this.showToast('Line Saved', `Bill ${i + 1} upload failed. You can attach it later.`, 'warning');
                 }
-                billUploaded = true;
-            } catch (uploadError) {
-                // Line is saved — just warn about bill, do not block
-                this.showToast('Line Saved', 'Expense saved but bill upload failed. You can attach it later.', 'warning');
             }
         }
 
@@ -252,11 +266,12 @@ export default class TravelExpenseLines extends LightningElement {
             hasError:         false,
             sapErrorMessage:  '',
             rowClass:         'line-row',
-            billCount:        (this.newLine.billFile && billUploaded) ? 1 : 0
+            billCount:        (this.newLine.billFiles && this.newLine.billFiles.length && billUploaded) ? this.newLine.billFiles.length : 0
         }];
         this.visibleLines = this.lines.slice(0, this.pageSize);
         this.isAddLineOpen = false;
         this.isSavingLine = false;
+        document.body.style.overflow = '';
         this.showToast('Expense Added!', `${this.newLine.expenseType} — ${this.newLine.currency} ${this.newLine.amount} added.`, 'success');
     }
 
@@ -278,7 +293,7 @@ export default class TravelExpenseLines extends LightningElement {
         this.editAttachments = [];
         this.addLineError = '';
         this.isEditLineOpen = true;
-        // Load existing attachments
+        document.body.style.overflow = 'hidden';
         this.isLoadingAttachments = true;
         getAttachments({ lineId: line.sfId })
             .then(atts => { this.editAttachments = atts; })
@@ -290,6 +305,7 @@ export default class TravelExpenseLines extends LightningElement {
         this.isEditLineOpen = false;
         this.addLineError = '';
         this.editAttachments = [];
+        document.body.style.overflow = '';
     }
 
     handleEditFieldChange(event) {
@@ -388,6 +404,7 @@ export default class TravelExpenseLines extends LightningElement {
             } : l);
             this.visibleLines = this.lines.slice(0, this.pageSize);
             this.isEditLineOpen = false;
+            document.body.style.overflow = '';
             this.showToast('Updated!', 'Expense line updated successfully.', 'success');
         } catch (error) {
             this.addLineError = this.getFriendlyError(error);
@@ -473,13 +490,24 @@ export default class TravelExpenseLines extends LightningElement {
 
     // ─── Bill Handling ───
     handleModalAttachClick() {
-        this.pendingFileType = 'modal-attach';
-        this.isExpensePickerOpen = true;
+        if (this.newLine.expenseType) {
+            this.pendingFileType = 'modal-attach';
+            this.template.querySelector('input[data-type="modal-attach"]').click();
+        } else {
+            this.pendingFileType = 'modal-attach';
+            this.isExpensePickerOpen = true;
+        }
     }
 
     handleModalCaptureClick() {
-        this.pendingFileType = this.isMobile ? 'modal-capture' : 'modal-attach';
-        this.isExpensePickerOpen = true;
+        const type = this.isMobile ? 'modal-capture' : 'modal-attach';
+        if (this.newLine.expenseType) {
+            this.pendingFileType = type;
+            this.template.querySelector(`input[data-type="${type}"]`).click();
+        } else {
+            this.pendingFileType = type;
+            this.isExpensePickerOpen = true;
+        }
     }
 
     handleExpensePickerSelect(event) {
@@ -498,11 +526,17 @@ export default class TravelExpenseLines extends LightningElement {
         event.stopPropagation();
     }
 
+    stopScrollPropagation(event) {
+        event.stopPropagation();
+    }
+
     handleModalBillFile(event) {
         const files = Array.from(event.target.files);
         if (!files.length) return;
         const file = files[0];
-        this.newLine = { ...this.newLine, billFile: file, billBase64: null, billContentType: null };
+        // Add to billFiles array — keep all previously attached files
+        const updatedFiles = [...(this.newLine.billFiles || []), file];
+        this.newLine = { ...this.newLine, billFiles: updatedFiles, billBase64: null, billContentType: null };
         this.runOCR(file);
     }
 
@@ -512,16 +546,13 @@ export default class TravelExpenseLines extends LightningElement {
         try {
             const { base64, contentType } = await this.prepareImage(file);
 
-            // Store prepared base64 so Save uses this instead of re-reading raw file
+            // Store prepared base64 of latest file so Save uses this for OCR-processed file
             this.newLine = { ...this.newLine, billBase64: base64, billContentType: contentType };
-
-            const token = await getOCRToken();
 
             // Step 2: Digitize
             const documentId = await digitizeDocument({
                 base64Data:  base64,
-                contentType: contentType,
-                token:       token
+                contentType: contentType
             });
 
             // Step 3: Poll until Succeeded (max 12 retries, ~24 seconds)
@@ -529,8 +560,7 @@ export default class TravelExpenseLines extends LightningElement {
             for (let i = 0; i < 12; i++) {
                 // eslint-disable-next-line no-await-in-loop
                 const pollResult = await pollDigitizationResult({
-                    documentId: documentId,
-                    token:      token
+                    documentId: documentId
                 });
                 if (pollResult.status === 'Succeeded') {
                     documentText = pollResult.documentText;
@@ -538,7 +568,7 @@ export default class TravelExpenseLines extends LightningElement {
                 }
                 if (pollResult.status === 'Failed') break;
                 // eslint-disable-next-line no-await-in-loop
-                await new Promise(resolve => setTimeout(resolve, 2000));
+                await new Promise(resolve => setTimeout(resolve, 1000));
             }
 
             if (!documentText) {
@@ -549,19 +579,18 @@ export default class TravelExpenseLines extends LightningElement {
             // Step 4: Extract fields
             const result = await extractFields({
                 documentId:       documentId,
-                documentTextJson: documentText,
-                token:            token
+                documentTextJson: documentText
             });
 
             let updated = { ...this.newLine };
-            if (result.amount)                              updated.amount      = result.amount;
-            if (result.date)                                updated.fromDate    = result.date;
-            if (result.toDate)                              updated.toDate      = result.toDate;
-            else if (result.date)                           updated.toDate      = result.date;
-            if (result.gstin)                               updated.gstinNo     = result.gstin;
-            if (result.currency)                            updated.currency    = result.currency;
-            if (result.taxCode)                             updated.taxCode     = result.taxCode;
-            if (result.description)                         updated.description = result.description;
+            if (result.amount      && !updated.amount)      updated.amount      = result.amount;
+            if (result.date        && !updated.fromDate)    updated.fromDate    = result.date;
+            if (result.toDate      && !updated.toDate)      updated.toDate      = result.toDate;
+            else if (result.date   && !updated.toDate)      updated.toDate      = result.date;
+            if (result.gstin       && !updated.gstinNo)     updated.gstinNo     = result.gstin;
+            if (result.currency    && !updated.currency)    updated.currency    = result.currency;
+            if (result.taxCode     && !updated.taxCode)     updated.taxCode     = result.taxCode;
+            if (result.description && !updated.description) updated.description = result.description;
             if (result.location    && !updated.location)    updated.location    = result.location;
             if (result.regionCode  && !updated.regionCode)  updated.regionCode  = result.regionCode;
             // expenseType intentionally NOT overwritten — user selects via picker
@@ -614,7 +643,7 @@ export default class TravelExpenseLines extends LightningElement {
             const objectUrl = URL.createObjectURL(file);
             img.onload = () => {
                 URL.revokeObjectURL(objectUrl);
-                const MAX = 1600;
+                const MAX = 1200;
                 let w = img.width;
                 let h = img.height;
                 if (w > MAX || h > MAX) {
@@ -625,7 +654,7 @@ export default class TravelExpenseLines extends LightningElement {
                 canvas.width  = w;
                 canvas.height = h;
                 canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-                const imgData   = canvas.toDataURL('image/jpeg', 0.8);
+                const imgData   = canvas.toDataURL('image/jpeg', 0.7);
                 const pdfWidth  = 210;
                 const pdfHeight = Math.round((h / w) * pdfWidth);
                 // eslint-disable-next-line no-undef

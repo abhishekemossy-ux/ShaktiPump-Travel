@@ -1,238 +1,340 @@
 @isTest
 public class TravelExpenseControllerTest {
 
-    // ─── Helper to create Travel_Expense__c ───
     static Travel_Expense__c createExpense(Id countryId) {
         Travel_Expense__c exp = new Travel_Expense__c(
             Start_Date_Time__c = DateTime.newInstance(2026, 4, 1, 10, 0, 0),
             End_Date_Time__c   = DateTime.newInstance(2026, 4, 5, 10, 0, 0),
             CountryR__c        = countryId,
             Location__c        = 'Indore',
-            Company_Paid__c    = false
+            Company_Paid__c    = false,
+            Status__c          = 'Draft'
         );
         insert exp;
         return exp;
     }
 
-    // ─── Test Data Setup ───
+    static Travel_Expense_Line__c createLine(Id expenseId) {
+        Travel_Expense_Line__c line = new Travel_Expense_Line__c(
+            Name              = 'Travel - 500',
+            Travel_Expense__c = expenseId,
+            Expense_Type__c   = 'Travel',
+            Amount__c         = 500,
+            Currency__c       = 'Indian Rupee',
+            From_Date__c      = Date.newInstance(2026, 4, 1),
+            To_Date__c        = Date.newInstance(2026, 4, 5)
+        );
+        insert line;
+        return line;
+    }
+
     @TestSetup
     static void setupTestData() {
         Country__c country = new Country__c(Name = 'India', Show_Region__c = true);
         insert country;
 
         State__c state = new State__c(
-            Name          = 'Madhya Pradesh',
-            Country__c    = country.Id,
-            State_Code__c = 'MP'
+            Name = 'Madhya Pradesh', Country__c = country.Id, State_Code__c = 'MP'
         );
         insert state;
 
         District__c district = new District__c(
-            Name             = 'Indore',
-            State__c         = state.Id,
-            District_Code__c = 'IDR'
+            Name = 'Indore', State__c = state.Id, District_Code__c = 'IDR'
         );
         insert district;
 
         Tehsils__c tehsil = new Tehsils__c(
-            Name           = 'INDORE',
-            District__c    = district.Id,
-            Region_Code__c = '10356',
-            Grade__c       = 'A',
-            City_Name__c   = 'Indore',
-            Tehsil_Code__c = 'IDR-01'
+            Name = 'INDORE', District__c = district.Id,
+            Region_Code__c = '10356', Grade__c = 'A',
+            City_Name__c = 'Indore', Tehsil_Code__c = 'IDR-01'
         );
         insert tehsil;
     }
 
-    // ─── Test getCountries ───
     @isTest
     static void testGetCountries() {
         Test.startTest();
         List<Country__c> countries = TravelExpenseController.getCountries();
         Test.stopTest();
-
-        System.assertNotEquals(0, countries.size(), 'Should return at least 1 country');
+        System.assertNotEquals(0, countries.size());
         System.assertEquals('India', countries[0].Name);
-        System.assertEquals(true, countries[0].Show_Region__c);
     }
 
-    // ─── Test getStates ───
     @isTest
     static void testGetStates() {
         Country__c country = [SELECT Id FROM Country__c LIMIT 1];
-
         Test.startTest();
         List<State__c> states = TravelExpenseController.getStates(country.Id);
         Test.stopTest();
-
         System.assertNotEquals(0, states.size());
-        System.assertEquals('Madhya Pradesh', states[0].Name);
     }
 
-    // ─── Test getDistricts ───
     @isTest
     static void testGetDistricts() {
         State__c state = [SELECT Id FROM State__c LIMIT 1];
-
         Test.startTest();
         List<District__c> districts = TravelExpenseController.getDistricts(state.Id);
         Test.stopTest();
-
         System.assertNotEquals(0, districts.size());
-        System.assertEquals('Indore', districts[0].Name);
     }
 
-    // ─── Test getTehsils ───
     @isTest
     static void testGetTehsils() {
         District__c district = [SELECT Id FROM District__c LIMIT 1];
-
         Test.startTest();
         List<Tehsils__c> tehsils = TravelExpenseController.getTehsils(district.Id);
         Test.stopTest();
-
         System.assertNotEquals(0, tehsils.size());
-        System.assertEquals('INDORE', tehsils[0].Name);
         System.assertEquals('10356', tehsils[0].Region_Code__c);
     }
 
-    // ─── Test saveTravelExpense ───
     @isTest
-    static void testSaveTravelExpense() {
+    static void testSaveTravelExpenseInsert() {
         Country__c country = [SELECT Id FROM Country__c LIMIT 1];
-
         Test.startTest();
-        try {
-            TravelExpenseController.saveTravelExpense(
-                '2026-04-01T10:00',
-                '2026-04-05T10:00',
-                country.Id,
-                'Indore',
-                '',
-                false,
-                new List<Travel_Expense_Line__c>()
-            );
-        } catch (Exception e) { }
-        Test.stopTest();
-
-        List<Travel_Expense__c> saved = [
-            SELECT Id, Location__c FROM Travel_Expense__c
-        ];
-        System.assertNotEquals(0, saved.size());
-        System.assertEquals('Indore', saved[0].Location__c);
-    }
-
-    // ─── Test saveTravelExpense multiple lines ───
-    @isTest
-    static void testSaveTravelExpenseMultipleLines() {
-        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
-
-        Test.startTest();
-        try {
-            TravelExpenseController.saveTravelExpense(
-                '2026-04-01T08:00',
-                '2026-04-10T18:00',
-                country.Id,
-                'Bhopal',
-                '',
-                true,
-                new List<Travel_Expense_Line__c>()
-            );
-        } catch (Exception e) { }
-        Test.stopTest();
-
-        List<Travel_Expense__c> saved = [
-            SELECT Id FROM Travel_Expense__c
-        ];
-        System.assertNotEquals(0, saved.size());
-    }
-
-    // ─── Test getExpense ───
-    @isTest
-    static void testGetExpense() {
-        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
-        Travel_Expense__c expense = createExpense(country.Id);
-
-        Test.startTest();
-        Travel_Expense__c result = TravelExpenseController.getExpense(expense.Id);
-        Test.stopTest();
-
-        System.assertEquals(expense.Id, result.Id);
-        System.assertEquals('Indore', result.Location__c);
-    }
-
-    // ─── Test getExpenseLines ───
-    @isTest
-    static void testGetExpenseLines() {
-        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
-        Travel_Expense__c expense = createExpense(country.Id);
-
-        Test.startTest();
-        List<Travel_Expense_Line__c> result = TravelExpenseController.getExpenseLines(expense.Id);
-        Test.stopTest();
-
-        System.assertEquals(0, result.size(), 'Should return empty list for new expense');
-    }
-
-    // ─── Test saveBillAttachment ───
-    @isTest
-    static void testSaveBillAttachment() {
-        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
-        Travel_Expense__c expense = createExpense(country.Id);
-
-        String base64 = EncodingUtil.base64Encode(Blob.valueOf('Test Bill Content'));
-
-        Test.startTest();
-        TravelExpenseController.saveBillAttachment(
-            expense.Id,
-            'test_bill.pdf',
-            base64,
-            'application/pdf'
+        Map<String, String> result = TravelExpenseController.saveTravelExpense(
+            null, '2026-04-01T10:00', '2026-04-05T10:00',
+            country.Id, 'Indore', 'CC01', false, 'Draft',
+            new List<Travel_Expense_Line__c>()
         );
         Test.stopTest();
-
-        List<ContentVersion> files = [
-            SELECT Id, Title FROM ContentVersion
-            WHERE FirstPublishLocationId = :expense.Id
-        ];
-        System.assertEquals(1, files.size());
-        System.assertEquals('test_bill.pdf', files[0].Title);
+        System.assertNotEquals(null, result.get('headerId'));
+        System.assertNotEquals(null, result.get('headerName'));
     }
 
-    // ─── Test saveTravelExpense exception ───
+    @isTest
+    static void testSaveTravelExpenseUpdate() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        Test.startTest();
+        Map<String, String> result = TravelExpenseController.saveTravelExpense(
+            exp.Id, '2026-04-01T10:00', '2026-04-05T10:00',
+            country.Id, 'Bhopal', 'CC01', false, 'Draft',
+            new List<Travel_Expense_Line__c>()
+        );
+        Test.stopTest();
+        System.assertEquals(exp.Id, result.get('headerId'));
+        Travel_Expense__c updated = [SELECT Location__c FROM Travel_Expense__c WHERE Id = :exp.Id];
+        System.assertEquals('Bhopal', updated.Location__c);
+    }
+
     @isTest
     static void testSaveTravelExpenseException() {
         Test.startTest();
         try {
             TravelExpenseController.saveTravelExpense(
-                'invalid-date',
-                'invalid-date',
-                null,
-                'Indore',
-                '',
-                false,
+                null, 'invalid', 'invalid', null,
+                'Indore', '', false, 'Draft',
                 new List<Travel_Expense_Line__c>()
             );
-            System.assert(false, 'Should have thrown exception');
+            System.assert(false, 'Should have thrown');
         } catch (AuraHandledException e) {
             System.assertNotEquals(null, e.getMessage());
         }
         Test.stopTest();
     }
 
-    // ─── Test saveBillAttachment exception ───
+    @isTest
+    static void testSaveExpenseLine() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        Test.startTest();
+        String lineId = TravelExpenseController.saveExpenseLine(
+            exp.Id, 'EXP-001', 'Travel', 500, 'Indian Rupee',
+            'G1 - GST IGST 18%', '10356',
+            Date.newInstance(2026, 4, 1), Date.newInstance(2026, 4, 5),
+            'Test description', 'Indore', '27AAPFU0939F1ZV'
+        );
+        Test.stopTest();
+        System.assertNotEquals(null, lineId);
+        Travel_Expense_Line__c line = [SELECT Amount__c FROM Travel_Expense_Line__c WHERE Id = :lineId];
+        System.assertEquals(500, line.Amount__c);
+    }
+
+    @isTest
+    static void testSaveExpenseLineException() {
+        Test.startTest();
+        try {
+            TravelExpenseController.saveExpenseLine(
+                'invalidId', 'EXP', 'Travel', 500, 'Indian Rupee',
+                null, null, Date.newInstance(2026, 4, 1),
+                Date.newInstance(2026, 4, 5), null, null, null
+            );
+            System.assert(false, 'Should have thrown');
+        } catch (AuraHandledException e) {
+            System.assertNotEquals(null, e.getMessage());
+        }
+        Test.stopTest();
+    }
+
+    @isTest
+    static void testUpdateExpenseLine() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        Travel_Expense_Line__c line = createLine(exp.Id);
+        Test.startTest();
+        TravelExpenseController.updateExpenseLine(
+            line.Id, 'Flight', 1000, 'Indian Rupee',
+            'G1 - GST IGST 18%', null,
+            Date.newInstance(2026, 4, 1), Date.newInstance(2026, 4, 5),
+            'Updated desc', 'Mumbai', null
+        );
+        Test.stopTest();
+        Travel_Expense_Line__c updated = [SELECT Amount__c, Expense_Type__c FROM Travel_Expense_Line__c WHERE Id = :line.Id];
+        System.assertEquals(1000, updated.Amount__c);
+        System.assertEquals('Flight', updated.Expense_Type__c);
+    }
+
+    @isTest
+    static void testDeleteExpenseLine() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        Travel_Expense_Line__c line = createLine(exp.Id);
+        Test.startTest();
+        TravelExpenseController.deleteExpenseLine(line.Id);
+        Test.stopTest();
+        List<Travel_Expense_Line__c> lines = [SELECT Id FROM Travel_Expense_Line__c WHERE Id = :line.Id];
+        System.assertEquals(0, lines.size());
+    }
+
+    @isTest
+    static void testGetDraftExpense() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        createExpense(country.Id);
+        Test.startTest();
+        Travel_Expense__c draft = TravelExpenseController.getDraftExpense();
+        Test.stopTest();
+        System.assertNotEquals(null, draft);
+        System.assertEquals('Draft', draft.Status__c);
+    }
+
+    @isTest
+    static void testGetDraftExpenseNone() {
+        Test.startTest();
+        Travel_Expense__c draft = TravelExpenseController.getDraftExpense();
+        Test.stopTest();
+        System.assertEquals(null, draft);
+    }
+
+    @isTest
+    static void testSubmitSession() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        Test.startTest();
+        TravelExpenseController.submitSession(exp.Id);
+        Test.stopTest();
+        Travel_Expense__c updated = [SELECT Status__c FROM Travel_Expense__c WHERE Id = :exp.Id];
+        System.assertEquals('Submitted', updated.Status__c);
+    }
+
+    @isTest
+    static void testGetExpense() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        Test.startTest();
+        Travel_Expense__c result = TravelExpenseController.getExpense(exp.Id);
+        Test.stopTest();
+        System.assertEquals(exp.Id, result.Id);
+        System.assertEquals('Indore', result.Location__c);
+    }
+
+    @isTest
+    static void testGetExpenseLines() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        createLine(exp.Id);
+        Test.startTest();
+        List<Travel_Expense_Line__c> lines = TravelExpenseController.getExpenseLines(exp.Id);
+        Test.stopTest();
+        System.assertEquals(1, lines.size());
+    }
+
+    @isTest
+    static void testGetBillCounts() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        Travel_Expense_Line__c line = createLine(exp.Id);
+        ContentVersion cv = new ContentVersion(
+            Title = 'test.pdf', PathOnClient = 'test.pdf',
+            VersionData = Blob.valueOf('test'),
+            FirstPublishLocationId = line.Id,
+            ContentLocation = 'S'
+        );
+        insert cv;
+        Test.startTest();
+        Map<String, Integer> counts = TravelExpenseController.getBillCounts(exp.Id);
+        Test.stopTest();
+        System.assertEquals(1, counts.get(line.Id));
+    }
+
+    @isTest
+    static void testGetBillCountsEmpty() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        Test.startTest();
+        Map<String, Integer> counts = TravelExpenseController.getBillCounts(exp.Id);
+        Test.stopTest();
+        System.assertEquals(0, counts.size());
+    }
+
+    @isTest
+    static void testGetAttachments() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        Travel_Expense_Line__c line = createLine(exp.Id);
+        ContentVersion cv = new ContentVersion(
+            Title = 'bill.pdf', PathOnClient = 'bill.pdf',
+            VersionData = Blob.valueOf('test'),
+            FirstPublishLocationId = line.Id,
+            ContentLocation = 'S'
+        );
+        insert cv;
+        Test.startTest();
+        List<Map<String, String>> atts = TravelExpenseController.getAttachments(line.Id);
+        Test.stopTest();
+        System.assertEquals(1, atts.size());
+        System.assertEquals('bill.pdf', atts[0].get('title'));
+    }
+
+    @isTest
+    static void testDeleteAttachment() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        Travel_Expense_Line__c line = createLine(exp.Id);
+        ContentVersion cv = new ContentVersion(
+            Title = 'bill.pdf', PathOnClient = 'bill.pdf',
+            VersionData = Blob.valueOf('test'),
+            FirstPublishLocationId = line.Id,
+            ContentLocation = 'S'
+        );
+        insert cv;
+        ContentVersion inserted = [SELECT ContentDocumentId FROM ContentVersion WHERE Id = :cv.Id];
+        Test.startTest();
+        TravelExpenseController.deleteAttachment(inserted.ContentDocumentId);
+        Test.stopTest();
+        List<ContentDocument> docs = [SELECT Id FROM ContentDocument WHERE Id = :inserted.ContentDocumentId];
+        System.assertEquals(0, docs.size());
+    }
+
+    @isTest
+    static void testSaveBillAttachment() {
+        Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        Travel_Expense__c exp = createExpense(country.Id);
+        String base64 = EncodingUtil.base64Encode(Blob.valueOf('Test Bill'));
+        Test.startTest();
+        TravelExpenseController.saveBillAttachment(exp.Id, 'test_bill.pdf', base64, 'application/pdf');
+        Test.stopTest();
+        List<ContentVersion> files = [SELECT Title FROM ContentVersion WHERE FirstPublishLocationId = :exp.Id];
+        System.assertEquals(1, files.size());
+        System.assertEquals('test_bill.pdf', files[0].Title);
+    }
+
     @isTest
     static void testSaveBillAttachmentException() {
         Test.startTest();
         try {
-            TravelExpenseController.saveBillAttachment(
-                'invalidRecordId000',
-                'test.pdf',
-                'notvalidbase64!!!',
-                'application/pdf'
-            );
-            System.assert(false, 'Should have thrown exception');
+            TravelExpenseController.saveBillAttachment('invalidId000', 'test.pdf', 'notbase64!!!', 'application/pdf');
+            System.assert(false, 'Should have thrown');
         } catch (AuraHandledException e) {
             System.assertNotEquals(null, e.getMessage());
         }

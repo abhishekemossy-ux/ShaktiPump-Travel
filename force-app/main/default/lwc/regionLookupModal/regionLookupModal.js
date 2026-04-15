@@ -23,6 +23,7 @@ export default class RegionLookupModal extends LightningElement {
     set isOpen(value) {
         this._isOpen = value;
         if (value) {
+            document.body.style.overflow = 'hidden';
             this.selectedState = this.stateOptions.length > 0 ? this.stateOptions[0].value : '';
             this.selectedDistrict = '';
             this.selectedTehsil = '';
@@ -33,7 +34,6 @@ export default class RegionLookupModal extends LightningElement {
             if (this._countryId && this.stateOptions.length === 0) {
                 this.loadStates();
             }
-            // Move focus into modal to prevent aria-hidden conflict
             Promise.resolve().then(() => {
                 const focusable = this.template.querySelector(
                     'select, button, input, [tabindex="0"]'
@@ -41,7 +41,7 @@ export default class RegionLookupModal extends LightningElement {
                 if (focusable) focusable.focus();
             });
         } else {
-            // Return focus to trigger element to prevent aria-hidden on focused element
+            document.body.style.overflow = '';
             const trigger = document.activeElement;
             if (trigger && trigger.blur) trigger.blur();
         }
