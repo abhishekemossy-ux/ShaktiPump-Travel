@@ -47,7 +47,7 @@ export default class TravelExpenseForm extends LightningElement {
         return linesComp ? linesComp.getLines().length : 0;
     }
 
-    recordTypeId;
+    recordTypeId = '012000000000000AAA'; // master record type default — overridden by wire if custom record types exist
     countryOptions = [];
     costCenterOptions = [];
 
@@ -63,7 +63,7 @@ export default class TravelExpenseForm extends LightningElement {
             this.countryOptions = data.map(c => ({
                 label: c.Name,
                 value: c.Id,
-                showRegion: c.Show_Region__c,
+                showRegion: c.Show_Region__c === true || c.Name === 'India',
                 isSelected: c.Id === this.country
             }));
         } else if (error) {

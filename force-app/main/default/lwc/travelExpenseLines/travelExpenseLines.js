@@ -68,7 +68,7 @@ export default class TravelExpenseLines extends LightningElement {
         return this.taxCodeOptions.map(o => ({ ...o, isSelected: o.value === current }));
     }
 
-    recordTypeId;
+    recordTypeId = '012000000000000AAA';
     expenseTypeOptions = [];
     currencyOptions = [];
     taxCodeOptions = [];

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Cost_Center__c</fullName>
+    <label>Cost Center</label>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Picklist</type>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value>
+                <fullName>1201REPAIR / Repairing Shop SPIL 1201 Plant</fullName>
+                <default>false</default>
+                <label>1201REPAIR / Repairing Shop SPIL 1201 Plant</label>
+            </value>
+            <value>
+                <fullName>1201PL0003 / MOTOR PREMIUM PLANT 1201</fullName>
+                <default>false</default>
+                <label>1201PL0003 / MOTOR PREMIUM PLANT 1201</label>
+            </value>
+            <value>
+                <fullName>1204FOS / Marketing &amp; event Fos( Feety on Street)</fullName>
+                <default>false</default>
+                <label>1204FOS / Marketing &amp; event Fos( Feety on Street)</label>
+            </value>
+            <value>
+                <fullName>Test</fullName>
+                <default>false</default>
+                <label>Test</label>
+            </value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>

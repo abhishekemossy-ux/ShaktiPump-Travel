@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Travel_Expense__c</fullName>
+    <description>Travel Expenses here to get to be updated</description>
+    <label>Travel Expense</label>
+    <referenceTo>Travel_Expense__c</referenceTo>
+    <relationshipLabel>Travel Expenses Line</relationshipLabel>
+    <relationshipName>Travel_Expenses_Line</relationshipName>
+    <relationshipOrder>0</relationshipOrder>
+    <reparentableMasterDetail>false</reparentableMasterDetail>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>MasterDetail</type>
+    <writeRequiresMasterRead>false</writeRequiresMasterRead>
+</CustomField>

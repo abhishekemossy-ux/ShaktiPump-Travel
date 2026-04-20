@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>OCR Config</label>
+    <protected>false</protected>
+    <values>
+        <field>App_Id__c</field>
+        <value xsi:type="xsd:string">721de012-bba3-4280-9384-8537b13c8b57</value>
+    </values>
+    <values>
+        <field>App_Secret__c</field>
+        <value xsi:type="xsd:string">eOTnA9$u#YtE#_i)2BZqONrZ!Udo_YhsTy^Snm(IK2LmP7hav@^wO!Z#NqBlY%IT</value>
+    </values>
+    <values>
+        <field>Base_URL__c</field>
+        <value xsi:type="xsd:string">https://cloud.uipath.com/926b65c0-d884-4a83-96ca-f1926b0004a8/a313664e-d6d6-44d0-90e9-e249760b8a47/du_/api/framework/projects/00000000-0000-0000-0000-000000000001</value>
+    </values>
+    <values>
+        <field>Token_URL__c</field>
+        <value xsi:type="xsd:string">https://cloud.uipath.com/identity_/connect/token</value>
+    </values>
+</CustomMetadata>

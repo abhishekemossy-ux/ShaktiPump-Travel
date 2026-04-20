@@ -30,7 +30,7 @@ public class TravelExpenseControllerTest {
 
     @TestSetup
     static void setupTestData() {
-        Country__c country = new Country__c(Name = 'India', Show_Region__c = true);
+        Country__c country = new Country__c(Name = 'India', Show_Region__c = true, Code__c = 'IN');
         insert country;
 
         State__c state = new State__c(
@@ -91,10 +91,13 @@ public class TravelExpenseControllerTest {
     @isTest
     static void testSaveTravelExpenseInsert() {
         Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        // Get a valid Cost Center picklist value
+        Schema.DescribeFieldResult dfr = Travel_Expense__c.Cost_Center__c.getDescribe();
+        String costCenter = dfr.getPicklistValues().isEmpty() ? '' : dfr.getPicklistValues()[0].getValue();
         Test.startTest();
         Map<String, String> result = TravelExpenseController.saveTravelExpense(
             null, '2026-04-01T10:00', '2026-04-05T10:00',
-            country.Id, 'Indore', 'CC01', false, 'Draft',
+            country.Id, 'Indore', costCenter, false, 'Draft',
             new List<Travel_Expense_Line__c>()
         );
         Test.stopTest();
@@ -106,10 +109,12 @@ public class TravelExpenseControllerTest {
     static void testSaveTravelExpenseUpdate() {
         Country__c country = [SELECT Id FROM Country__c LIMIT 1];
         Travel_Expense__c exp = createExpense(country.Id);
+        Schema.DescribeFieldResult dfr = Travel_Expense__c.Cost_Center__c.getDescribe();
+        String costCenter = dfr.getPicklistValues().isEmpty() ? '' : dfr.getPicklistValues()[0].getValue();
         Test.startTest();
         Map<String, String> result = TravelExpenseController.saveTravelExpense(
             exp.Id, '2026-04-01T10:00', '2026-04-05T10:00',
-            country.Id, 'Bhopal', 'CC01', false, 'Draft',
+            country.Id, 'Bhopal', costCenter, false, 'Draft',
             new List<Travel_Expense_Line__c>()
         );
         Test.stopTest();
