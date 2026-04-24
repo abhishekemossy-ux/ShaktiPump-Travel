@@ -466,6 +466,20 @@ td {
     border: 1px solid #E24B4A;
 }
 
+.ocr-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #e8f4fd;
+    border: 1px solid #1b96ff;
+    border-radius: 4px;
+    padding: 8px 12px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    color: #0070d2;
+    font-weight: 500;
+}
+
 /* ─── Expense Type Picker ─── */
 .exp-picker-overlay {
     position: fixed;

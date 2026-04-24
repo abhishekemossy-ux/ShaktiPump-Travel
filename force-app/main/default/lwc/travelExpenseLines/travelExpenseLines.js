@@ -49,9 +49,8 @@ export default class TravelExpenseLines extends LightningElement {
 
     get showRegion()    { return this.isIndia === true; }
     get isMobile()      { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
-    get isProcessing()  { return this.isSavingLine || this.isOcrProcessing; }
+    get isProcessing()  { return this.isSavingLine; }
     get processingMessage() {
-        if (this.isOcrProcessing) return 'Reading bill, extracting data...';
         if (this.newLine && this.newLine.billFiles && this.newLine.billFiles.length) return 'Uploading bill, please wait...';
         return 'Saving...';
     }
@@ -83,6 +82,10 @@ export default class TravelExpenseLines extends LightningElement {
         loadScript(this, JSPDF)
             .then(() => { this.jsPdfLoading = false; })
             .catch(e => { this.jsPdfLoading = false; console.error('jsPDF load failed', e); });
+    }
+
+    disconnectedCallback() {
+        this.unlockScroll();
     }
 
     @wire(getPicklistValues, { recordTypeId: '$recordTypeId', fieldApiName: EXPENSE_TYPE_FIELD })
@@ -163,12 +166,15 @@ export default class TravelExpenseLines extends LightningElement {
 
     // ─── Scroll Lock (mobile-safe) ───
     _scrollY = 0;
+    _lockTimer = null;
 
     lockScroll() {
+        if (this._lockTimer) clearTimeout(this._lockTimer);
         if (this.isMobile) {
-            this._scrollY = window.scrollY || window.pageYOffset;
+            window.scrollTo(0, 0);
+            this._scrollY = 0;
             document.body.style.position = 'fixed';
-            document.body.style.top = `-${this._scrollY}px`;
+            document.body.style.top = '0';
             document.body.style.width = '100%';
         } else {
             document.body.style.overflow = 'hidden';
@@ -176,14 +182,14 @@ export default class TravelExpenseLines extends LightningElement {
     }
 
     unlockScroll() {
-        if (this.isMobile) {
-            document.body.style.position = '';
-            document.body.style.top = '';
-            document.body.style.width = '';
-            window.scrollTo(0, this._scrollY);
-        } else {
-            document.body.style.overflow = '';
+        if (this._lockTimer) {
+            clearTimeout(this._lockTimer);
+            this._lockTimer = null;
         }
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.width = '';
+        document.body.style.overflow = '';
     }
 
     // ─── Quick Capture (top bar) ───
@@ -196,6 +202,11 @@ export default class TravelExpenseLines extends LightningElement {
         }
         this.newLine = this.emptyLine();
         this.addLineError = '';
+        if (this.isMobile) {
+            window.scrollTo({ top: 0, behavior: 'instant' });
+            document.documentElement.scrollTop = 0;
+            document.body.scrollTop = 0;
+        }
         this.isQuickCapturePickerOpen = true;
     }
 
@@ -216,6 +227,11 @@ export default class TravelExpenseLines extends LightningElement {
         if (!files.length) return;
         const file = files[0];
         this.newLine = { ...this.newLine, billFiles: [file] };
+        if (this.isMobile) {
+            window.scrollTo({ top: 0, behavior: 'instant' });
+            document.documentElement.scrollTop = 0;
+            document.body.scrollTop = 0;
+        }
         this.isAddLineOpen = true;
         this.lockScroll();
         this.runOCR(file);
@@ -606,30 +622,21 @@ export default class TravelExpenseLines extends LightningElement {
         this.addLineError = '';
         try {
             const { base64, contentType } = await this.prepareImage(file);
-
-            // Store prepared base64 of latest file so Save uses this for OCR-processed file
             this.newLine = { ...this.newLine, billBase64: base64, billContentType: contentType };
 
-            // Step 2: Digitize
-            const documentId = await digitizeDocument({
-                base64Data:  base64,
-                contentType: contentType
-            });
+            const documentId = await digitizeDocument({ base64Data: base64, contentType: contentType });
 
-            // Step 3: Poll until Succeeded (max 12 retries, ~24 seconds)
             let documentText = null;
             for (let i = 0; i < 12; i++) {
                 // eslint-disable-next-line no-await-in-loop
-                const pollResult = await pollDigitizationResult({
-                    documentId: documentId
-                });
+                const pollResult = await pollDigitizationResult({ documentId: documentId });
                 if (pollResult.status === 'Succeeded') {
                     documentText = pollResult.documentText;
                     break;
                 }
                 if (pollResult.status === 'Failed') break;
                 // eslint-disable-next-line no-await-in-loop
-                await new Promise(resolve => setTimeout(resolve, 1000));
+                await new Promise(resolve => setTimeout(resolve, 2000));
             }
 
             if (!documentText) {
@@ -637,11 +644,7 @@ export default class TravelExpenseLines extends LightningElement {
                 return;
             }
 
-            // Step 4: Extract fields
-            const result = await extractFields({
-                documentId:       documentId,
-                documentTextJson: documentText
-            });
+            const result = await extractFields({ documentId: documentId, documentTextJson: documentText });
 
             let updated = { ...this.newLine };
             if (result.amount      && !updated.amount)      updated.amount      = result.amount;
@@ -654,7 +657,6 @@ export default class TravelExpenseLines extends LightningElement {
             if (result.description && !updated.description) updated.description = result.description;
             if (result.location    && !updated.location)    updated.location    = result.location;
             if (result.regionCode  && !updated.regionCode)  updated.regionCode  = result.regionCode;
-            // expenseType intentionally NOT overwritten — user selects via picker
             this.newLine = updated;
 
             if (result.amount || result.date || result.gstin) {

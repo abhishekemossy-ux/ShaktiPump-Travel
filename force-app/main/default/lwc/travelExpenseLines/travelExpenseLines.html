@@ -152,6 +152,12 @@
                     <button type="button" class="modal-close-btn" onclick={handleCloseAddLine} title="Close">&#x2715;</button>
                 </div>
                 <div class="add-modal-body" onwheel={stopScrollPropagation} ontouchmove={stopScrollPropagation}>
+                    <template if:true={isOcrProcessing}>
+                        <div class="ocr-banner">
+                            <lightning-spinner alternative-text="Reading..." size="x-small"></lightning-spinner>
+                            <span>Reading bill, fields will update automatically...</span>
+                        </div>
+                    </template>
                     <div class="add-modal-grid">
                         <div class="field-group">
                             <label>Expense Type <span class="req">*</span></label>
