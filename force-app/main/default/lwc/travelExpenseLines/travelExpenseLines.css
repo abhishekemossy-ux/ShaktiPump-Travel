@@ -78,6 +78,25 @@
 
 .add-line-btn:hover { background: #005fb2; }
 
+.capture-line-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #fff;
+    color: #0070d2;
+    border: 1px solid #0070d2;
+    border-radius: 4px;
+    padding: 0 10px;
+    height: 26px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    font-family: 'Salesforce Sans', Arial, sans-serif;
+}
+
+.capture-line-btn:hover { background: #e8f4fd; }
+
 .add-icon {
     font-size: 16px;
     font-weight: 400;
@@ -449,17 +468,19 @@ td {
 
 /* ─── Expense Type Picker ─── */
 .exp-picker-overlay {
-    position: absolute;
+    position: fixed;
     top: 0;
     left: 0;
     width: 100%;
     height: 100%;
     background: rgba(0, 0, 0, 0.45);
-    z-index: 100;
+    z-index: 9100;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 8px;
+    border-radius: 0;
+    touch-action: none;
+    overscroll-behavior: contain;
 }
 
 .exp-picker-box {
@@ -585,7 +606,23 @@ td {
     th { padding: 4px 6px; font-size: 10px; }
     td { padding: 4px 4px; }
     .td-select, .td-input { height: 24px; font-size: 10px; }
-    .table-top { font-size: 11px; }
+    .table-top {
+        font-size: 11px;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .table-label { flex-shrink: 0; }
+    .table-top-right {
+        width: 100%;
+        margin-left: 0;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .search-wrap { flex: 1; min-width: 0; }
+    .search-input-wrap { flex: 1; min-width: 0; }
+    .search-input-wrap input { width: 100%; }
+    .add-line-btn, .capture-line-btn { flex-shrink: 0; }
     .add-modal-overlay { padding: 0; align-items: flex-end; }
     .add-modal-container {
         max-width: 100%;

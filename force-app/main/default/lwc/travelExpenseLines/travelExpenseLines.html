@@ -16,7 +16,7 @@
                 <div class="search-wrap">
                     Search:
                     <span class="search-input-wrap">
-                        <input type="search" placeholder="Search..." onchange={handleSearch} />
+                        <input type="search"  onchange={handleSearch} />
                     </span>
                 </div>
                 <template if:false={isLocked}>
@@ -24,6 +24,13 @@
                         <span class="add-icon">&#43;</span>
                         Add Line
                     </button>
+                    <button type="button" class="capture-line-btn" onclick={handleQuickCapture} title="Capture Bill &amp; Add Line">
+                        <lightning-icon icon-name="utility:photo" size="xx-small"></lightning-icon>
+                        Capture
+                    </button>
+                    <input type="file" class="file-input-hidden quick-capture-input"
+                        accept="image/*" capture="environment"
+                        onchange={handleQuickCaptureFile}/>
                 </template>
             </div>
         </div>
@@ -442,5 +449,39 @@
         onregionselected={handleRegionSelected}
         onclose={handleModalClose}>
     </c-region-lookup-modal>
+
+    <!-- Quick Capture Expense Type Picker (standalone) -->
+    <template if:true={isQuickCapturePickerOpen}>
+        <div class="exp-picker-overlay" onclick={handleQuickCapturePickerClose}>
+            <div class="exp-picker-box" onclick={stopPropagation}>
+                <div class="exp-picker-header">
+                    <span>Select Expense Type</span>
+                    <button type="button" class="modal-close-btn" onclick={handleQuickCapturePickerClose} title="Close">&#x2715;</button>
+                </div>
+                <div class="exp-picker-grid">
+                    <button type="button" class="exp-tile" data-value="Travel" onclick={handleQuickCapturePickerSelect}>
+                        <lightning-icon icon-name="utility:routing_offline" size="small"></lightning-icon>
+                        <span>Travel</span>
+                    </button>
+                    <button type="button" class="exp-tile" data-value="Flight" onclick={handleQuickCapturePickerSelect}>
+                        <lightning-icon icon-name="utility:plane" size="small"></lightning-icon>
+                        <span>Flight</span>
+                    </button>
+                    <button type="button" class="exp-tile" data-value="Stay" onclick={handleQuickCapturePickerSelect}>
+                        <lightning-icon icon-name="utility:home" size="small"></lightning-icon>
+                        <span>Stay</span>
+                    </button>
+                    <button type="button" class="exp-tile" data-value="Food" onclick={handleQuickCapturePickerSelect}>
+                        <lightning-icon icon-name="utility:food_and_drink" size="small"></lightning-icon>
+                        <span>Food</span>
+                    </button>
+                    <button type="button" class="exp-tile" data-value="Others" onclick={handleQuickCapturePickerSelect}>
+                        <lightning-icon icon-name="utility:list" size="small"></lightning-icon>
+                        <span>Others</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </template>
 
 </template>

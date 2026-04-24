@@ -161,6 +161,67 @@ export default class TravelExpenseLines extends LightningElement {
         return this.lines.map(l => ({ Id: l.sfId, sNo: l.sNo, Name: l.lineName }));
     }
 
+    // ─── Scroll Lock (mobile-safe) ───
+    _scrollY = 0;
+
+    lockScroll() {
+        if (this.isMobile) {
+            this._scrollY = window.scrollY || window.pageYOffset;
+            document.body.style.position = 'fixed';
+            document.body.style.top = `-${this._scrollY}px`;
+            document.body.style.width = '100%';
+        } else {
+            document.body.style.overflow = 'hidden';
+        }
+    }
+
+    unlockScroll() {
+        if (this.isMobile) {
+            document.body.style.position = '';
+            document.body.style.top = '';
+            document.body.style.width = '';
+            window.scrollTo(0, this._scrollY);
+        } else {
+            document.body.style.overflow = '';
+        }
+    }
+
+    // ─── Quick Capture (top bar) ───
+    @track isQuickCapturePickerOpen = false;
+
+    handleQuickCapture() {
+        if (!this.expenseId) {
+            this.dispatchEvent(new CustomEvent('needsave'));
+            return;
+        }
+        this.newLine = this.emptyLine();
+        this.addLineError = '';
+        this.isQuickCapturePickerOpen = true;
+    }
+
+    handleQuickCapturePickerClose() {
+        this.isQuickCapturePickerOpen = false;
+    }
+
+    handleQuickCapturePickerSelect(event) {
+        const picked = event.currentTarget.dataset.value;
+        this.newLine = { ...this.newLine, expenseType: picked };
+        this.isQuickCapturePickerOpen = false;
+        const input = this.template.querySelector('.quick-capture-input');
+        if (input) input.click();
+    }
+
+    handleQuickCaptureFile(event) {
+        const files = Array.from(event.target.files);
+        if (!files.length) return;
+        const file = files[0];
+        this.newLine = { ...this.newLine, billFiles: [file] };
+        this.isAddLineOpen = true;
+        this.lockScroll();
+        this.runOCR(file);
+        event.target.value = '';
+    }
+
     // ─── Add Line ───
     handleAddLine() {
         if (!this.expenseId) {
@@ -170,7 +231,7 @@ export default class TravelExpenseLines extends LightningElement {
         this.newLine = this.emptyLine();
         this.addLineError = '';
         this.isAddLineOpen = true;
-        document.body.style.overflow = 'hidden';
+        this.lockScroll();
         Promise.resolve().then(() => {
             this.template.querySelectorAll('.add-modal-container select.modal-select').forEach(sel => {
                 const field = sel.dataset.field;
@@ -183,7 +244,7 @@ export default class TravelExpenseLines extends LightningElement {
     handleCloseAddLine() {
         this.isAddLineOpen = false;
         this.addLineError = '';
-        document.body.style.overflow = '';
+        this.unlockScroll();
     }
 
     handleModalFieldChange(event) {
@@ -271,7 +332,7 @@ export default class TravelExpenseLines extends LightningElement {
         this.visibleLines = this.lines.slice(0, this.pageSize);
         this.isAddLineOpen = false;
         this.isSavingLine = false;
-        document.body.style.overflow = '';
+        this.unlockScroll();
         this.showToast('Expense Added!', `${this.newLine.expenseType} — ${this.newLine.currency} ${this.newLine.amount} added.`, 'success');
     }
 
@@ -293,7 +354,7 @@ export default class TravelExpenseLines extends LightningElement {
         this.editAttachments = [];
         this.addLineError = '';
         this.isEditLineOpen = true;
-        document.body.style.overflow = 'hidden';
+        this.lockScroll();
         this.isLoadingAttachments = true;
         getAttachments({ lineId: line.sfId })
             .then(atts => { this.editAttachments = atts; })
@@ -305,7 +366,7 @@ export default class TravelExpenseLines extends LightningElement {
         this.isEditLineOpen = false;
         this.addLineError = '';
         this.editAttachments = [];
-        document.body.style.overflow = '';
+        this.unlockScroll();
     }
 
     handleEditFieldChange(event) {
@@ -404,7 +465,7 @@ export default class TravelExpenseLines extends LightningElement {
             } : l);
             this.visibleLines = this.lines.slice(0, this.pageSize);
             this.isEditLineOpen = false;
-            document.body.style.overflow = '';
+            this.unlockScroll();
             this.showToast('Updated!', 'Expense line updated successfully.', 'success');
         } catch (error) {
             this.addLineError = this.getFriendlyError(error);
