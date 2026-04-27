@@ -79,7 +79,7 @@ public class OCRControllerTest {
         String base64 = EncodingUtil.base64Encode(Blob.valueOf('fake pdf content'));
 
         Test.startTest();
-        String documentId = OCRController.digitizeDocument(base64, 'application/pdf');
+        String documentId = OCRController.digitizeDocument(base64, 'application/pdf', 'test_token');
         Test.stopTest();
 
         System.assertEquals('doc-test-123', documentId);
@@ -92,23 +92,7 @@ public class OCRControllerTest {
 
         Test.startTest();
         try {
-            OCRController.digitizeDocument('', 'application/pdf');
-            System.assert(false, 'Should have thrown exception');
-        } catch (AuraHandledException e) {
-            System.assertNotEquals(null, e.getMessage());
-        }
-        Test.stopTest();
-    }
-
-    // ─── Test digitizeDocument token failure ───
-    @isTest
-    static void testDigitizeDocumentTokenFail() {
-        Test.setMock(HttpCalloutMock.class, new OCRMock('token_fail'));
-        String base64 = EncodingUtil.base64Encode(Blob.valueOf('fake pdf content'));
-
-        Test.startTest();
-        try {
-            OCRController.digitizeDocument(base64, 'application/pdf');
+            OCRController.digitizeDocument('', 'application/pdf', 'test_token');
             System.assert(false, 'Should have thrown exception');
         } catch (AuraHandledException e) {
             System.assertNotEquals(null, e.getMessage());
@@ -124,7 +108,7 @@ public class OCRControllerTest {
 
         Test.startTest();
         try {
-            OCRController.digitizeDocument(base64, 'application/pdf');
+            OCRController.digitizeDocument(base64, 'application/pdf', 'test_token');
             System.assert(false, 'Should have thrown exception');
         } catch (AuraHandledException e) {
             System.assertNotEquals(null, e.getMessage());
@@ -138,7 +122,7 @@ public class OCRControllerTest {
         Test.setMock(HttpCalloutMock.class, new OCRMock('success'));
 
         Test.startTest();
-        Map<String, String> result = OCRController.pollDigitizationResult('doc-test-123');
+        Map<String, String> result = OCRController.pollDigitizationResult('doc-test-123', 'test_token');
         Test.stopTest();
 
         System.assertEquals('Succeeded', result.get('status'));
@@ -151,7 +135,7 @@ public class OCRControllerTest {
         Test.setMock(HttpCalloutMock.class, new OCRMock('poll_no_doctext'));
 
         Test.startTest();
-        Map<String, String> result = OCRController.pollDigitizationResult('doc-test-123');
+        Map<String, String> result = OCRController.pollDigitizationResult('doc-test-123', 'test_token');
         Test.stopTest();
 
         System.assertEquals('Succeeded', result.get('status'));
@@ -165,7 +149,7 @@ public class OCRControllerTest {
 
         Test.startTest();
         try {
-            OCRController.pollDigitizationResult('doc-test-123');
+            OCRController.pollDigitizationResult('doc-test-123', 'test_token');
             System.assert(false, 'Should have thrown exception');
         } catch (AuraHandledException e) {
             System.assertNotEquals(null, e.getMessage());
@@ -180,7 +164,7 @@ public class OCRControllerTest {
 
         Test.startTest();
         try {
-            OCRController.pollDigitizationResult('doc-test-123');
+            OCRController.pollDigitizationResult('doc-test-123', 'test_token');
             System.assert(false, 'Should have thrown exception');
         } catch (AuraHandledException e) {
             System.assertNotEquals(null, e.getMessage());
@@ -195,7 +179,7 @@ public class OCRControllerTest {
         String documentTextJson = '{"pages":[{"pageNumber":1,"text":"Invoice Total 1500 INR"}]}';
 
         Test.startTest();
-        Map<String, String> result = OCRController.extractFields('doc-test-123', documentTextJson);
+        Map<String, String> result = OCRController.extractFields('doc-test-123', documentTextJson, 'test_token');
         Test.stopTest();
 
         System.assertEquals('1500', result.get('amount'));
@@ -213,7 +197,7 @@ public class OCRControllerTest {
 
         Test.startTest();
         try {
-            OCRController.extractFields('doc-test-123', documentTextJson);
+            OCRController.extractFields('doc-test-123', documentTextJson, 'test_token');
             System.assert(false, 'Should have thrown exception');
         } catch (AuraHandledException e) {
             System.assertNotEquals(null, e.getMessage());
@@ -228,26 +212,39 @@ public class OCRControllerTest {
         String documentTextJson = '{"pages":[{"pageNumber":1,"text":"Total USD 500"}]}';
 
         Test.startTest();
-        Map<String, String> result = OCRController.extractFields('doc-test-123', documentTextJson);
+        Map<String, String> result = OCRController.extractFields('doc-test-123', documentTextJson, 'test_token');
         Test.stopTest();
 
         // currency from raw text detection — INR from extractor overrides but raw USD detected first
         System.assertNotEquals(null, result.get('currency'));
     }
 
-    // ─── Test extractFields token failure ───
+    // ─── Test getToken success ───
     @isTest
-    static void testExtractFieldsTokenFail() {
+    static void testGetTokenSuccess() {
+        Test.setMock(HttpCalloutMock.class, new OCRMock('success'));
+
+        Test.startTest();
+        Map<String, String> result = OCRController.getToken();
+        Test.stopTest();
+
+        System.assertEquals('test_token_abc123', result.get('token'));
+        System.assertEquals('3600', result.get('expiresIn'));
+    }
+
+    // ─── Test getToken failure ───
+    @isTest
+    static void testGetTokenFail() {
         Test.setMock(HttpCalloutMock.class, new OCRMock('token_fail'));
-        String documentTextJson = '{"pages":[]}';
 
         Test.startTest();
         try {
-            OCRController.extractFields('doc-test-123', documentTextJson);
+            OCRController.getToken();
             System.assert(false, 'Should have thrown exception');
         } catch (AuraHandledException e) {
             System.assertNotEquals(null, e.getMessage());
         }
         Test.stopTest();
     }
+
 }

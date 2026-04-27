@@ -18,34 +18,13 @@
 		<name>LightningComponentBundle</name>
 	</types>
 
-	<!-- Custom Tab -->
-	<types>
-		<members>TravelExpenseCalculator</members>
-		<name>CustomTab</name>
-	</types>
 
-	<!-- Custom Metadata Type + Record (OCR Config credentials) -->
-	<types>		<members>OCR_Config.OCR_Config</members>
-		<name>CustomMetadata</name>
-	</types>
 
-	<!-- Custom Objects -->
-	<types>
-		<members>OCR_Config__mdt</members>
-		<members>Travel_Expense__c</members>
-		<members>Travel_Expense_Line__c</members>
-		<members>Country__c</members>
-		<members>State__c</members>
-		<members>District__c</members>
-		<members>Tehsils__c</members>
-		<name>CustomObject</name>
-	</types>
+	
 
-	<!-- Static Resource (jsPDF library) -->
-	<types>
-		<members>jspdf</members>
-		<name>StaticResource</name>
-	</types>
+	
+
+	
 
 	<version>66.0</version>
 </Package>

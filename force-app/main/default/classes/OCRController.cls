@@ -55,29 +55,25 @@ public with sharing class OCRController {
             CRLF;
         String closingBoundary = CRLF + '--' + boundary + '--' + CRLF;
 
-        Blob   headerBlob  = Blob.valueOf(partHeader);
-        Integer headerRem  = Math.mod(headerBlob.size(), 3);
+        Blob headerBlob = Blob.valueOf(partHeader);
+        Integer headerRem = Math.mod(headerBlob.size(), 3);
         if (headerRem != 0) {
             String spaces = headerRem == 1 ? '  ' : ' ';
             headerBlob = Blob.valueOf(partHeader + spaces);
         }
 
         Integer fileRem = Math.mod(fileBlob.size(), 3);
-        String  filePaddedB64;
+        String filePaddedB64;
         if (fileRem == 0) {
             filePaddedB64 = EncodingUtil.base64Encode(fileBlob);
         } else {
-            Integer extraBytes = 3 - fileRem;
-            String  rawB64     = EncodingUtil.base64Encode(fileBlob);
-            Integer charsToRemove = extraBytes == 1 ? 4 : 4;
-            filePaddedB64 = rawB64.left(rawB64.length() - charsToRemove);
+            String rawB64 = EncodingUtil.base64Encode(fileBlob);
+            filePaddedB64 = rawB64.left(rawB64.length() - 4);
         }
 
-        String headerB64  = EncodingUtil.base64Encode(headerBlob);
+        String headerB64  = EncodingUtil.base64Encode(headerBlob).removeEnd('=').removeEnd('=');
         String closingB64 = EncodingUtil.base64Encode(Blob.valueOf(closingBoundary));
-        headerB64 = headerB64.removeEnd('=').removeEnd('=');
-
-        String combined = headerB64 + filePaddedB64 + closingB64;
+        String combined   = headerB64 + filePaddedB64 + closingB64;
         while (Math.mod(combined.length(), 4) != 0) { combined += '='; }
 
         Blob multipartBody = EncodingUtil.base64Decode(combined);
@@ -96,128 +92,75 @@ public with sharing class OCRController {
         if (res.getStatusCode() != 202 && res.getStatusCode() != 200) {
             throw new AuraHandledException('Digitize failed (' + res.getStatusCode() + '): ' + res.getBody());
         }
-
-        Map<String,Object> result = (Map<String,Object>) JSON.deserializeUntyped(res.getBody());
-        return (String) result.get('documentId');
+        return (String)((Map<String,Object>) JSON.deserializeUntyped(res.getBody())).get('documentId');
     }
 
     // ─── Step 2: Digitize document (AuraEnabled) ───
-    @AuraEnabled
-    public static String digitizeDocument(String base64Data, String contentType) {
-        try {
-            return digitizeDocumentInternal(base64Data, contentType);
-        } catch (AuraHandledException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new AuraHandledException('Digitize error: ' + e.getMessage());
-        }
+   @AuraEnabled
+public static String digitizeDocument(String base64Data, String contentType, String token) {
+    try {
+        cachedToken = token; // inject into cache
+        return digitizeDocumentInternal(base64Data, contentType);
+    } catch (AuraHandledException e) {
+        throw e;
+    } catch (Exception e) {
+        throw new AuraHandledException('Digitize error: ' + e.getMessage());
     }
-
-    // ─── NEW: Digitize + Poll + Extract in one Apex call ───
-    @AuraEnabled
-    public static Map<String, String> digitizeAndExtract(String base64Data, String contentType) {
-        try {
-            // Step 1: Digitize
-            String documentId = digitizeDocumentInternal(base64Data, contentType);
-
-            // Step 2: Poll inside Apex (max 20 retries x 2s = 40s, well within 120s limit)
-            String token = fetchToken();
-            OCR_Config__mdt config = getConfig();
-            String documentText = null;
-            for (Integer i = 0; i < 20; i++) {
-                HttpRequest pollReq = new HttpRequest();
-                pollReq.setEndpoint(config.Base_URL__c + '/digitization/result/' + documentId + '?api-version=2.0');
-                pollReq.setMethod('GET');
-                pollReq.setHeader('Authorization', 'Bearer ' + token);
-                pollReq.setTimeout(30000);
-                HttpResponse pollRes = new Http().send(pollReq);
-                if (pollRes.getStatusCode() != 200) continue;
-                Map<String,Object> pollBody = (Map<String,Object>) JSON.deserializeUntyped(pollRes.getBody());
-                String status = (String) pollBody.get('status');
-                if (status == 'Succeeded') {
-                    Object docText = pollBody.get('documentText');
-                    if (docText == null) {
-                        Map<String,Object> resultObj = (Map<String,Object>) pollBody.get('result');
-                        if (resultObj != null) {
-                            docText = resultObj.get('documentObjectModel');
-                            if (docText == null) docText = resultObj.get('documentText');
-                        }
-                    }
-                    documentText = docText != null ? JSON.serialize(docText) : JSON.serialize(pollBody.get('result'));
-                    break;
-                }
-                if (status == 'Failed') break;
-            }
-
-            if (String.isBlank(documentText)) {
-                return new Map<String,String>{ 'status' => 'notext' };
-            }
-
-            // Step 3: Extract
-            Map<String, String> extracted = extractFieldsInternal(documentId, documentText);
-            extracted.put('status', 'ok');
-            return extracted;
-
-        } catch (AuraHandledException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new AuraHandledException('OCR error: ' + e.getMessage());
-        }
-    }
+}
 
     // ─── Step 3: Poll digitization result (single poll — LWC retries) ───
-    @AuraEnabled
-    public static Map<String, String> pollDigitizationResult(String documentId) {
-        try {
-            String token = fetchToken();
-            OCR_Config__mdt config = getConfig();
-            String resultUrl = config.Base_URL__c + '/digitization/result/' + documentId + '?api-version=2.0';
+   @AuraEnabled
+public static Map<String, String> pollDigitizationResult(String documentId, String token) {
+    try {
+        cachedToken = token; // inject into cache
+        OCR_Config__mdt config = getConfig();
+        String resultUrl = config.Base_URL__c + '/digitization/result/' + documentId + '?api-version=2.0';
 
-            HttpRequest req = new HttpRequest();
-            req.setEndpoint(resultUrl);
-            req.setMethod('GET');
-            req.setHeader('Authorization', 'Bearer ' + token);
-            req.setTimeout(30000);
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint(resultUrl);
+        req.setMethod('GET');
+        req.setHeader('Authorization', 'Bearer ' + token);
+        req.setTimeout(30000);
 
-            HttpResponse res = new Http().send(req);
-            if (res.getStatusCode() != 200) {
-                throw new AuraHandledException('Poll failed (' + res.getStatusCode() + '): ' + res.getBody());
-            }
-
-            Map<String,Object> body   = (Map<String,Object>) JSON.deserializeUntyped(res.getBody());
-            String             status = (String) body.get('status');
-
-            Map<String, String> result = new Map<String, String>();
-            result.put('status', status);
-
-            if (status == 'Succeeded') {
-                Object docText = body.get('documentText');
-                if (docText == null) {
-                    Map<String,Object> resultObj = (Map<String,Object>) body.get('result');
-                    if (resultObj != null) {
-                        docText = resultObj.get('documentObjectModel');
-                        if (docText == null) docText = resultObj.get('documentText');
-                    }
-                }
-                if (docText != null) {
-                    result.put('documentText', JSON.serialize(docText));
-                } else {
-                    result.put('documentText', JSON.serialize(body.get('result')));
-                }
-            } else if (status == 'Failed') {
-                Object errObj = body.get('error');
-                String errMsg = errObj != null ? JSON.serialize(errObj) : res.getBody();
-                throw new AuraHandledException('Digitization failed: ' + errMsg);
-            }
-
-            return result;
-
-        } catch (AuraHandledException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new AuraHandledException('Poll error: ' + e.getMessage());
+        HttpResponse res = new Http().send(req);
+        if (res.getStatusCode() != 200) {
+            throw new AuraHandledException('Poll failed (' + res.getStatusCode() + '): ' + res.getBody());
         }
+
+        Map<String,Object> body   = (Map<String,Object>) JSON.deserializeUntyped(res.getBody());
+        String             status = (String) body.get('status');
+
+        Map<String, String> result = new Map<String, String>();
+        result.put('status', status);
+
+        if (status == 'Succeeded') {
+            Object docText = body.get('documentText');
+            if (docText == null) {
+                Map<String,Object> resultObj = (Map<String,Object>) body.get('result');
+                if (resultObj != null) {
+                    docText = resultObj.get('documentObjectModel');
+                    if (docText == null) docText = resultObj.get('documentText');
+                }
+            }
+            if (docText != null) {
+                result.put('documentText', JSON.serialize(docText));
+            } else {
+                result.put('documentText', JSON.serialize(body.get('result')));
+            }
+        } else if (status == 'Failed') {
+            Object errObj = body.get('error');
+            String errMsg = errObj != null ? JSON.serialize(errObj) : res.getBody();
+            throw new AuraHandledException('Digitization failed: ' + errMsg);
+        }
+
+        return result;
+
+    } catch (AuraHandledException e) {
+        throw e;
+    } catch (Exception e) {
+        throw new AuraHandledException('Poll error: ' + e.getMessage());
     }
+}
 
     // ─── Step 4: Extract fields (internal) ───
     private static Map<String, String> extractFieldsInternal(String documentId, String documentTextJson) {
@@ -225,19 +168,18 @@ public with sharing class OCRController {
         String body = JSON.serialize(new Map<String, Object>{
             'documentId'   => documentId,
             'documentText' => JSON.deserializeUntyped(documentTextJson),
-            'prompts'      => new List<Map<String,Object>>{
-                new Map<String,Object>{ 'id' => 'total_amount',    'question' => 'What is the total amount or grand total? Look for Amount, Total, Grand Total, Bill Amount, Net Amount, Fare. Return only the number without currency symbol.' },
-                new Map<String,Object>{ 'id' => 'invoice_date',    'question' => 'What is the date of this invoice, bill or receipt? Look for Invoice Date, Bill Date, Date, Transaction Date.' },
-                new Map<String,Object>{ 'id' => 'from_date',       'question' => 'What is the from date, start date, travel date or check-in date? Look for From Date, Start Date, Travel Date, Journey Date, Check-in.' },
-                new Map<String,Object>{ 'id' => 'to_date',         'question' => 'What is the to date, end date, return date or check-out date? Look for To Date, End Date, Return Date, Check-out.' },
-                new Map<String,Object>{ 'id' => 'vendor_gstin',    'question' => 'What is the GST Identification Number of the seller or vendor? It is a 15 character alphanumeric code. Look for GSTIN, GST No, GST Number.' },
-                new Map<String,Object>{ 'id' => 'tax_rate',        'question' => 'What is the GST tax percentage applied? Look for GST%, IGST%, CGST%, SGST%, Tax Rate, Tax %.' },
-                new Map<String,Object>{ 'id' => 'currency',        'question' => 'What is the currency used in this bill? Look for Rs, INR or ₹ for Indian Rupee, $ or USD for US Dollar.' },
-                new Map<String,Object>{ 'id' => 'vendor_name',     'question' => 'What is the name of the seller, vendor, supplier or merchant issuing this bill?' },
-                new Map<String,Object>{ 'id' => 'vendor_address',  'question' => 'What is the full address of the seller or vendor including city, state and pincode?' },
-                new Map<String,Object>{ 'id' => 'billing_address', 'question' => 'What is the full address of the buyer or customer including city, state and pincode?' },
-                new Map<String,Object>{ 'id' => 'description',     'question' => 'List the main items, services or goods mentioned in this bill. Include product names, service types, or purpose of expense. Be specific and concise in one line. For example: Hotel stay 2 nights, Flight Mumbai to Delhi, Cab service local conveyance, Food and meals, Pump installation and logistics.' }
-            }
+            'prompts' => new List<Map<String,Object>>{
+    new Map<String,Object>{ 'id' => 'total_amount',    'question' => 'Grand total as number only, no currency symbol.' },
+    new Map<String,Object>{ 'id' => 'invoice_date',    'question' => 'Invoice or bill date. Return DD/MM/YYYY.' },
+    new Map<String,Object>{ 'id' => 'from_date',       'question' => 'From date, start date, check-in or journey date. Return DD/MM/YYYY.' },
+    new Map<String,Object>{ 'id' => 'to_date',         'question' => 'To date, end date or check-out date. Return DD/MM/YYYY.' },
+    new Map<String,Object>{ 'id' => 'vendor_gstin',    'question' => '15-character GSTIN of seller. Return alphanumeric code only.' },
+    new Map<String,Object>{ 'id' => 'tax_rate',        'question' => 'GST percentage number only. Look for IGST, CGST, SGST.' },
+    new Map<String,Object>{ 'id' => 'currency',        'question' => 'Currency used. Return INR or USD only.' },
+    new Map<String,Object>{ 'id' => 'vendor_name',     'question' => 'Seller or vendor name.' },
+    new Map<String,Object>{ 'id' => 'billing_address', 'question' => 'Buyer full address with city, state, pincode.' },
+    new Map<String,Object>{ 'id' => 'description',     'question' => 'Main items or services in one line. E.g. Hotel stay 2 nights, Flight Mumbai to Delhi.' }
+}
         });
 
         HttpRequest req = new HttpRequest();
@@ -257,15 +199,16 @@ public with sharing class OCRController {
 
     // ─── Step 4: Extract fields (AuraEnabled) ───
     @AuraEnabled
-    public static Map<String, String> extractFields(String documentId, String documentTextJson) {
-        try {
-            return extractFieldsInternal(documentId, documentTextJson);
-        } catch (AuraHandledException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new AuraHandledException('Extract error: ' + e.getMessage());
-        }
+public static Map<String, String> extractFields(String documentId, String documentTextJson, String token) {
+    try {
+        cachedToken = token; // inject into cache
+        return extractFieldsInternal(documentId, documentTextJson);
+    } catch (AuraHandledException e) {
+        throw e;
+    } catch (Exception e) {
+        throw new AuraHandledException('Extract error: ' + e.getMessage());
     }
+}
 
     // ─── Parse extraction response ───
     private static Map<String, String> parseExtractionResult(String responseBody, String rawDocumentText) {
@@ -376,6 +319,43 @@ public with sharing class OCRController {
             return d;
         } catch (Exception e) { return ''; }
     }
+
+    @AuraEnabled
+public static Map<String, String> getToken() {
+    try {
+        OCR_Config__mdt config = getConfig();
+        HttpRequest req = new HttpRequest();
+        req.setEndpoint(config.Token_URL__c);
+        req.setMethod('POST');
+        req.setHeader('Content-Type', 'application/x-www-form-urlencoded');
+        req.setBody(
+            'grant_type=client_credentials' +
+            '&client_id='     + EncodingUtil.urlEncode(config.App_Id__c,     'UTF-8') +
+            '&client_secret=' + EncodingUtil.urlEncode(config.App_Secret__c, 'UTF-8') +
+            '&scope=Du.Digitization.Api%20Du.Extraction.Api'
+        );
+        req.setTimeout(30000);
+        HttpResponse res = new Http().send(req);
+        if (res.getStatusCode() != 200) {
+            throw new AuraHandledException('Token failed (' + res.getStatusCode() + '): ' + res.getBody());
+        }
+        Map<String,Object> body = (Map<String,Object>) JSON.deserializeUntyped(res.getBody());
+        String token = (String) body.get('access_token');
+        
+        // Get expiry (usually 3600 seconds)
+        Object expiresIn = body.get('expires_in');
+        String expiry = expiresIn != null ? String.valueOf(expiresIn) : '3600';
+        
+        return new Map<String, String>{
+            'token'     => token,
+            'expiresIn' => expiry
+        };
+    } catch (AuraHandledException e) {
+        throw e;
+    } catch (Exception e) {
+        throw new AuraHandledException('Token error: ' + e.getMessage());
+    }
+}
 
     // ── Currency Mapping ──
     private static String mapCurrency(String uipathValue) {

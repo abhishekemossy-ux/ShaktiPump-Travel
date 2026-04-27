@@ -12,6 +12,7 @@ import deleteExpenseLine from '@salesforce/apex/TravelExpenseController.deleteEx
 import getBillCounts from '@salesforce/apex/TravelExpenseController.getBillCounts';
 import getAttachments from '@salesforce/apex/TravelExpenseController.getAttachments';
 import deleteAttachment from '@salesforce/apex/TravelExpenseController.deleteAttachment';
+import getToken from '@salesforce/apex/OCRController.getToken';
 import digitizeDocument from '@salesforce/apex/OCRController.digitizeDocument';
 import pollDigitizationResult from '@salesforce/apex/OCRController.pollDigitizationResult';
 import extractFields from '@salesforce/apex/OCRController.extractFields';
@@ -167,6 +168,8 @@ export default class TravelExpenseLines extends LightningElement {
     // ─── Scroll Lock (mobile-safe) ───
     _scrollY = 0;
     _lockTimer = null;
+    _cachedToken = null;
+    _tokenExpiry = null;
 
     lockScroll() {
         if (this._lockTimer) clearTimeout(this._lockTimer);
@@ -618,70 +621,60 @@ export default class TravelExpenseLines extends LightningElement {
     }
 
     async runOCR(file) {
-        this.isOcrProcessing = true;
-        this.addLineError = '';
-        try {
-            const { base64, contentType } = await this.prepareImage(file);
-            this.newLine = { ...this.newLine, billBase64: base64, billContentType: contentType };
+    this.isOcrProcessing = true;
+    this.addLineError = '';
+    try {
+        const t0 = Date.now();
+        const { base64, contentType } = await this.prepareImage(file);
+        const t1 = Date.now();
+        this.newLine = { ...this.newLine, billBase64: base64, billContentType: contentType };
 
-            const documentId = await digitizeDocument({ base64Data: base64, contentType: contentType });
+        // ── Single token fetch, reused across all 3 steps ──
+        const result = await this.processOCR(base64, contentType);
+        const t2 = Date.now();
 
-            let documentText = null;
-            for (let i = 0; i < 12; i++) {
-                // eslint-disable-next-line no-await-in-loop
-                const pollResult = await pollDigitizationResult({ documentId: documentId });
-                if (pollResult.status === 'Succeeded') {
-                    documentText = pollResult.documentText;
-                    break;
-                }
-                if (pollResult.status === 'Failed') break;
-                // eslint-disable-next-line no-await-in-loop
-                await new Promise(resolve => setTimeout(resolve, 2000));
-            }
+        this.showToast('OCR Timing', 'Prepare:' + (t1-t0) + 'ms | OCR Total:' + (t2-t1) + 'ms | Grand Total:' + (t2-t0) + 'ms', 'info');
 
-            if (!documentText) {
-                this.showToast('Bill Attached', 'Could not read bill automatically. Please fill fields manually.', 'info');
-                return;
-            }
-
-            const result = await extractFields({ documentId: documentId, documentTextJson: documentText });
-
-            let updated = { ...this.newLine };
-            if (result.amount      && !updated.amount)      updated.amount      = result.amount;
-            if (result.date        && !updated.fromDate)    updated.fromDate    = result.date;
-            if (result.toDate      && !updated.toDate)      updated.toDate      = result.toDate;
-            else if (result.date   && !updated.toDate)      updated.toDate      = result.date;
-            if (result.gstin       && !updated.gstinNo)     updated.gstinNo     = result.gstin;
-            if (result.currency    && !updated.currency)    updated.currency    = result.currency;
-            if (result.taxCode     && !updated.taxCode)     updated.taxCode     = result.taxCode;
-            if (result.description && !updated.description) updated.description = result.description;
-            if (result.location    && !updated.location)    updated.location    = result.location;
-            if (result.regionCode  && !updated.regionCode)  updated.regionCode  = result.regionCode;
-            this.newLine = updated;
-
-            if (result.amount || result.date || result.gstin) {
-                this.showToast('Bill Scanned!', 'Data extracted. Please verify before saving.', 'success');
-            } else {
-                this.showToast('Bill Attached', 'No data extracted. Please fill fields manually.', 'info');
-            }
-        } catch (e) {
-            const raw = e.body?.message || e.message || '';
-            let friendly = 'Could not read bill automatically. Please fill fields manually.';
-            if (raw.includes('Token'))        friendly = 'Connection to bill reader failed. Please try again.';
-            if (raw.includes('Digitize'))     friendly = 'Could not read bill. Please take a clearer photo.';
-            if (raw.includes('Digitization')) friendly = 'Bill image quality is too low. Please retake the photo.';
-            if (raw.includes('Extract'))      friendly = 'Bill was read but data could not be extracted. Please fill manually.';
-            if (raw.includes('Poll'))         friendly = 'Bill processing timed out. Please try again.';
-            this.showToast('Bill Attached', friendly, 'warning');
-        } finally {
-            this.isOcrProcessing = false;
+        if (!result) {
+            this.showToast('Bill Attached', 'Could not read bill automatically. Please fill fields manually.', 'info');
+            return;
         }
+
+        let updated = { ...this.newLine };
+        if (result.amount      && !updated.amount)      updated.amount      = result.amount;
+        if (result.date        && !updated.fromDate)    updated.fromDate    = result.date;
+        if (result.toDate      && !updated.toDate)      updated.toDate      = result.toDate;
+        else if (result.date   && !updated.toDate)      updated.toDate      = result.date;
+        if (result.gstin       && !updated.gstinNo)     updated.gstinNo     = result.gstin;
+        if (result.currency    && !updated.currency)    updated.currency    = result.currency;
+        if (result.taxCode     && !updated.taxCode)     updated.taxCode     = result.taxCode;
+        if (result.description && !updated.description) updated.description = result.description;
+        if (result.location    && !updated.location)    updated.location    = result.location;
+        if (result.regionCode  && !updated.regionCode)  updated.regionCode  = result.regionCode;
+        this.newLine = updated;
+
+        if (result.amount || result.date || result.gstin) {
+            this.showToast('Bill Scanned!', 'Data extracted. Please verify before saving.', 'success');
+        } else {
+            this.showToast('Bill Attached', 'No data extracted. Please fill fields manually.', 'info');
+        }
+    } catch (e) {
+        const raw = e.body?.message || e.message || '';
+        let friendly = 'Could not read bill automatically. Please fill fields manually.';
+        if (raw.includes('Token'))        friendly = 'Connection to bill reader failed. Please try again.';
+        if (raw.includes('Digitize'))     friendly = 'Could not read bill. Please take a clearer photo.';
+        if (raw.includes('Digitization')) friendly = 'Bill image quality is too low. Please retake the photo.';
+        if (raw.includes('Extract'))      friendly = 'Bill was read but data could not be extracted. Please fill manually.';
+        if (raw.includes('Poll'))         friendly = 'Bill processing timed out. Please try again.';
+        this.showToast('Bill Attached', friendly, 'warning');
+    } finally {
+        this.isOcrProcessing = false;
     }
+}
 
     prepareImage(file) {
         return new Promise((resolve, reject) => {
             if (file.type === 'application/pdf') {
-                // File size guard — 12MB base64 heap limit in Apex
                 if (file.size > 8 * 1024 * 1024) {
                     reject(new Error('File is too large. Please use a file under 8MB.'));
                     return;
@@ -692,7 +685,6 @@ export default class TravelExpenseLines extends LightningElement {
                 reader.readAsDataURL(file);
                 return;
             }
-
             if (this.jsPdfLoading) {
                 reject(new Error('Bill reader is still loading. Please try again in a moment.'));
                 return;
@@ -701,7 +693,6 @@ export default class TravelExpenseLines extends LightningElement {
                 reject(new Error('Bill reader failed to load. Please refresh and try again.'));
                 return;
             }
-
             const img = new Image();
             const objectUrl = URL.createObjectURL(file);
             img.onload = () => {
@@ -803,6 +794,50 @@ export default class TravelExpenseLines extends LightningElement {
 
     showToast(title, message, variant = 'info') {
         this.dispatchEvent(new ShowToastEvent({ title, message, variant }));
+    }
+
+    async _getToken() {
+        if (this._cachedToken && Date.now() < this._tokenExpiry) {
+            console.log('Using cached token');
+            return this._cachedToken;
+        }
+        console.log('Fetching new token');
+        const result = await getToken();
+        this._cachedToken = result.token;
+        this._tokenExpiry = Date.now() + ((parseInt(result.expiresIn) - 60) * 1000);
+        return this._cachedToken;
+    }
+
+    async processOCR(base64Data, contentType) {
+        try {
+            const token = await this._getToken();
+            console.log('Token ready');
+            const documentId = await digitizeDocument({ base64Data, contentType, token });
+            console.log('DocumentId:', documentId);
+            const documentText = await this._pollUntilSucceeded(documentId, token);
+            if (!documentText) throw new Error('Digitization did not return text');
+            const extracted = await extractFields({ documentId, documentTextJson: documentText, token });
+            console.log('Extracted:', extracted);
+            return extracted;
+        } catch (error) {
+            console.error('OCR Error:', error);
+            throw error;
+        }
+    }
+
+    async _pollUntilSucceeded(documentId, token) {
+        const MAX_RETRIES   = 12;
+        const POLL_INTERVAL = 2000;
+        for (let i = 0; i < MAX_RETRIES; i++) {
+            // eslint-disable-next-line no-await-in-loop
+            await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL));
+            // eslint-disable-next-line no-await-in-loop
+            const result = await pollDigitizationResult({ documentId, token });
+            console.log(`Poll ${i + 1}: ${result.status}`);
+            if (result.status === 'Succeeded') return result.documentText;
+            if (result.status === 'Failed') throw new Error('Digitization failed on UiPath side');
+        }
+        throw new Error('Digitization timed out after max retries');
     }
 
     getFriendlyError(error) {
