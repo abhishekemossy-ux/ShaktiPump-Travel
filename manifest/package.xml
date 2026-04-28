@@ -3,20 +3,14 @@
 
 	<!-- Apex Classes -->
 	<types>
-		<members>OCRController</members>
-		<members>OCRControllerTest</members>
-		<members>TravelExpenseController</members>
-		<members>TravelExpenseControllerTest</members>
+		
+		<members>AttendanceController</members>
+		<members>AttendanceControllerTest</members>
+		
 		<name>ApexClass</name>
 	</types>
 
-	<!-- LWC Components -->
-	<types>
-		<members>regionLookupModal</members>
-		<members>travelExpenseForm</members>
-		<members>travelExpenseLines</members>
-		<name>LightningComponentBundle</name>
-	</types>
+	
 
 
 

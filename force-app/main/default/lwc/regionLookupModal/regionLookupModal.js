@@ -132,7 +132,7 @@ export default class RegionLookupModal extends LightningElement {
                 const selected = data.find(t => t.Id === this.selectedTehsil);
                 if (selected) {
                     const record = {
-                        Region_Code__c: selected.Region_Code__c || '-',
+                        Tehsil_Code__c: selected.Tehsil_Code__c || '-',
                         Town_Name__c: selected.Name,
                         State_Name__c: selected.District__r && selected.District__r.State__r
                             ? selected.District__r.State__r.Name : '',
@@ -144,7 +144,7 @@ export default class RegionLookupModal extends LightningElement {
                     };
                     this.locationRecords = [record];
                     this.selectedRow = {
-                        code: record.Region_Code__c,
+                        code: record.Tehsil_Code__c,
                         name: record.Town_Name__c,
                         grade: record.Grade__c
                     };
@@ -169,7 +169,7 @@ export default class RegionLookupModal extends LightningElement {
         };
         this.locationRecords = this.locationRecords.map(loc => ({
             ...loc,
-            rowClass: loc.Region_Code__c === this.selectedRow.code ? 'selected-row' : ''
+            rowClass: loc.Tehsil_Code__c === this.selectedRow.code ? 'selected-row' : ''
         }));
     }
 

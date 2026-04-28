@@ -55,13 +55,13 @@
                         </thead>
                         <tbody>
                             <template for:each={locationRecords} for:item="loc">
-                                <tr key={loc.Region_Code__c}
+                                <tr key={loc.Tehsil_Code__c}
                                     onclick={handleRowClick}
-                                    data-code={loc.Region_Code__c}
+                                    data-code={loc.Tehsil_Code__c}
                                     data-name={loc.Town_Name__c}
                                     data-grade={loc.Grade__c}
                                     class={loc.rowClass}>
-                                    <td>{loc.Region_Code__c}</td>
+                                    <td>{loc.Tehsil_Code__c}</td>
                                     <td>{loc.Town_Name__c}</td>
                                     <td>{loc.State_Name__c}</td>
                                     <td>{loc.City_Name__c}</td>
