@@ -1,7 +1,7 @@
 import { LightningElement, api, track } from 'lwc';
 import getStates from '@salesforce/apex/TravelExpenseController.getStates';
 import getDistricts from '@salesforce/apex/TravelExpenseController.getDistricts';
-import getTehsils from '@salesforce/apex/TravelExpenseController.getTehsils';
+import getTehsilsFromSAP from '@salesforce/apex/TravelExpenseController.getTehsilsFromSAP';
 
 export default class RegionLookupModal extends LightningElement {
 
@@ -9,12 +9,15 @@ export default class RegionLookupModal extends LightningElement {
     @track _countryId;
     @track selectedState = '';
     @track selectedDistrict = '';
-    @track selectedTehsil = '';
+    @track selectedTehsilKey = '';
     @track selectedRow = null;
     @track stateOptions = [];
     @track districtOptions = [];
     @track tehsilOptions = [];
     @track locationRecords = [];
+    @track isLoadingTehsils = false;
+
+    _sapTehsilData = [];
 
     @api
     get isOpen() {
@@ -26,18 +29,17 @@ export default class RegionLookupModal extends LightningElement {
             document.body.style.overflow = 'hidden';
             this.selectedState = this.stateOptions.length > 0 ? this.stateOptions[0].value : '';
             this.selectedDistrict = '';
-            this.selectedTehsil = '';
+            this.selectedTehsilKey = '';
             this.selectedRow = null;
             this.districtOptions = [];
             this.tehsilOptions = [];
             this.locationRecords = [];
+            this._sapTehsilData = [];
             if (this._countryId && this.stateOptions.length === 0) {
                 this.loadStates();
             }
             Promise.resolve().then(() => {
-                const focusable = this.template.querySelector(
-                    'select, button, input, [tabindex="0"]'
-                );
+                const focusable = this.template.querySelector('select, button, input, [tabindex="0"]');
                 if (focusable) focusable.focus();
             });
         } else {
@@ -78,21 +80,20 @@ export default class RegionLookupModal extends LightningElement {
     handleStateChange(event) {
         this.selectedState = event.target.value;
         this.selectedDistrict = '';
-        this.selectedTehsil = '';
+        this.selectedTehsilKey = '';
         this.districtOptions = [];
         this.tehsilOptions = [];
         this.locationRecords = [];
+        this._sapTehsilData = [];
         if (this.selectedState) this.loadDistricts();
     }
 
     loadDistricts() {
         getDistricts({ stateId: this.selectedState })
             .then(data => {
-                if (data && data.length > 0) {
-                    this.districtOptions = data.map(d => ({ label: d.Name, value: d.Id }));
-                } else {
-                    this.districtOptions = [];
-                }
+                this.districtOptions = data && data.length > 0
+                    ? data.map(d => ({ label: d.Name, value: d.Id }))
+                    : [];
                 this.tehsilOptions = [];
                 this.locationRecords = [];
             })
@@ -101,56 +102,56 @@ export default class RegionLookupModal extends LightningElement {
 
     handleDistrictChange(event) {
         this.selectedDistrict = event.target.value;
-        this.selectedTehsil = '';
+        this.selectedTehsilKey = '';
         this.tehsilOptions = [];
         this.locationRecords = [];
-        if (this.selectedDistrict) this.loadTehsils();
+        this._sapTehsilData = [];
+        if (this.selectedDistrict) this.loadTehsilsFromSAP();
     }
 
-    loadTehsils() {
-        getTehsils({ districtId: this.selectedDistrict })
+    loadTehsilsFromSAP() {
+        this.isLoadingTehsils = true;
+        getTehsilsFromSAP({ districtId: this.selectedDistrict })
             .then(data => {
-                if (data && data.length > 0) {
-                    this.tehsilOptions = data.map(t => ({ label: t.Name, value: t.Id }));
-                } else {
-                    this.tehsilOptions = [];
-                }
+                this._sapTehsilData = data || [];
+                this.tehsilOptions = this._sapTehsilData.map((t, i) => ({
+                    label: t.tehsilText + ' - ' + t.pincode,
+                    value: String(i)
+                }));
                 this.locationRecords = [];
             })
-            .catch(error => console.error('getTehsils error:', JSON.stringify(error)));
+            .catch(error => {
+                console.error('getTehsilsFromSAP error:', JSON.stringify(error));
+                this.tehsilOptions = [];
+            })
+            .finally(() => { this.isLoadingTehsils = false; });
     }
 
     handleTehsilChange(event) {
-        this.selectedTehsil = event.target.value;
+        this.selectedTehsilKey = event.target.value;
         this.locationRecords = [];
-        if (this.selectedTehsil) this.loadLocations();
-    }
+        this.selectedRow = null;
+        if (this.selectedTehsilKey === '' || this.selectedTehsilKey === undefined) return;
 
-    loadLocations() {
-        getTehsils({ districtId: this.selectedDistrict })
-            .then(data => {
-                const selected = data.find(t => t.Id === this.selectedTehsil);
-                if (selected) {
-                    const record = {
-                        Tehsil_Code__c: selected.Tehsil_Code__c || '-',
-                        Town_Name__c: selected.Name,
-                        State_Name__c: selected.District__r && selected.District__r.State__r
-                            ? selected.District__r.State__r.Name : '',
-                        City_Name__c: selected.City_Name__c || 
-                            (selected.District__r ? selected.District__r.Name : ''),
-                        Grade__c: selected.Grade__c || '-',
-                        rowClass: 'selected-row',
-                        gradeClass: this.getGradeClass(selected.Grade__c)
-                    };
-                    this.locationRecords = [record];
-                    this.selectedRow = {
-                        code: record.Tehsil_Code__c,
-                        name: record.Town_Name__c,
-                        grade: record.Grade__c
-                    };
-                }
-            })
-            .catch(error => console.error('loadLocations error:', JSON.stringify(error)));
+        const idx = parseInt(this.selectedTehsilKey, 10);
+        const t = this._sapTehsilData[idx];
+        if (!t) return;
+
+        this.locationRecords = [{
+            Tehsil_Code__c: t.tehsil,
+            Town_Name__c:   t.tehsilText,
+            State_Name__c:  t.regio,
+            City_Name__c:   t.pincode,
+            Grade__c:       t.grd,
+            rowClass:       'selected-row',
+            gradeClass:     this.getGradeClass(t.grd)
+        }];
+        this.selectedRow = {
+            code:    t.tehsil,
+            name:    t.tehsilText,
+            grade:   t.grd,
+            pincode: t.pincode
+        };
     }
 
     getGradeClass(grade) {
@@ -160,29 +161,16 @@ export default class RegionLookupModal extends LightningElement {
         return 'grade-badge grade-d';
     }
 
-    handleRowClick(event) {
-        const row = event.currentTarget;
-        this.selectedRow = {
-            code: row.dataset.code,
-            name: row.dataset.name,
-            grade: row.dataset.grade
-        };
-        this.locationRecords = this.locationRecords.map(loc => ({
-            ...loc,
-            rowClass: loc.Tehsil_Code__c === this.selectedRow.code ? 'selected-row' : ''
-        }));
-    }
-
     handleSelect() {
         if (!this.selectedRow) return;
         const detail = {
             regionCode: this.selectedRow.code,
-            townName: this.selectedRow.name,
-            grade: this.selectedRow.grade
+            townName:   this.selectedRow.name + ' - ' + this.selectedRow.pincode,
+            grade:      this.selectedRow.grade
         };
         this.selectedRow = null;
         this.locationRecords = [];
-        this.selectedTehsil = '';
+        this.selectedTehsilKey = '';
         this.dispatchEvent(new CustomEvent('regionselected', { detail }));
     }
 

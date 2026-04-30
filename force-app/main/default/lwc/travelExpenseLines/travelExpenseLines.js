@@ -170,6 +170,7 @@ export default class TravelExpenseLines extends LightningElement {
     _lockTimer = null;
     _cachedToken = null;
     _tokenExpiry = null;
+    _regionLookupFor = 'add';
 
     lockScroll() {
         if (this._lockTimer) clearTimeout(this._lockTimer);
@@ -476,6 +477,9 @@ export default class TravelExpenseLines extends LightningElement {
                 currency:         this.editLine.currency,
                 taxCode:          this.editLine.taxCode,
                 regionCode:       this.editLine.regionCode,
+                townName:         this.editLine.townName,
+                grade:            this.editLine.grade,
+                gradeClass:       this.editLine.gradeClass,
                 fromDate:         this.editLine.fromDate,
                 toDate:           this.editLine.toDate,
                 description:      this.editLine.description,
@@ -558,11 +562,16 @@ export default class TravelExpenseLines extends LightningElement {
     }
 
     // ─── Region Lookup ───
-    handleModalRegionLookup() { this.isModalOpen = true; }
+    handleModalRegionLookup() { this._regionLookupFor = 'add'; this.isModalOpen = true; }
+    handleEditRegionLookup()  { this._regionLookupFor = 'edit'; this.isModalOpen = true; }
 
     handleRegionSelected(event) {
         const { regionCode, townName, grade } = event.detail;
-        this.newLine = { ...this.newLine, regionCode, townName, grade, gradeClass: this.getGradeClass(grade) };
+        if (this._regionLookupFor === 'edit') {
+            this.editLine = { ...this.editLine, regionCode, townName, grade, gradeClass: this.getGradeClass(grade) };
+        } else {
+            this.newLine = { ...this.newLine, regionCode, townName, grade, gradeClass: this.getGradeClass(grade) };
+        }
         this.isModalOpen = false;
     }
 
@@ -650,7 +659,6 @@ export default class TravelExpenseLines extends LightningElement {
         if (result.taxCode     && !updated.taxCode)     updated.taxCode     = result.taxCode;
         if (result.description && !updated.description) updated.description = result.description;
         if (result.location    && !updated.location)    updated.location    = result.location;
-        if (result.regionCode  && !updated.regionCode)  updated.regionCode  = result.regionCode;
         this.newLine = updated;
 
         if (result.amount || result.date || result.gstin) {

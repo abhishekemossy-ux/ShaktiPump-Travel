@@ -373,8 +373,19 @@
                         <template if:true={showRegion}>
                             <div class="field-group">
                                 <label>Region</label>
-                                <input type="text" class="modal-input" data-field="regionCode"
-                                    value={editLine.regionCode} onchange={handleEditFieldChange}/>
+                                <div class="region-wrap">
+                                    <input type="text" class="modal-input region-input" data-field="regionCode"
+                                        value={editLine.regionCode} onchange={handleEditFieldChange}/>
+                                    <button type="button" class="lookup-icon"
+                                        onclick={handleEditRegionLookup} title="Search Region">
+                                        <lightning-icon icon-name="utility:search" size="xx-small"></lightning-icon>
+                                    </button>
+                                </div>
+                                <template if:true={editLine.townName}>
+                                    <p class="region-tag">{editLine.townName}
+                                        <span class={editLine.gradeClass}>Grade {editLine.grade}</span>
+                                    </p>
+                                </template>
                             </div>
                         </template>
                         <div class="field-group edit-bill-group">

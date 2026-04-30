@@ -34,12 +34,13 @@ public class TravelExpenseControllerTest {
         insert country;
 
         State__c state = new State__c(
-            Name = 'Madhya Pradesh', Country__c = country.Id, State_Code__c = 'MP'
+            Name = 'Madhya Pradesh', Country__c = country.Id,
+            State_Code__c = 'MP', Region_State__c = '34'
         );
         insert state;
 
         District__c district = new District__c(
-            Name = 'Indore', State__c = state.Id, District_Code__c = 'IDR'
+            Name = 'Indore', State__c = state.Id, District_Code__c = 'IN-34-3425'
         );
         insert district;
 
@@ -86,6 +87,59 @@ public class TravelExpenseControllerTest {
         Test.stopTest();
         System.assertNotEquals(0, tehsils.size());
         System.assertEquals('10356', tehsils[0].Region_Code__c);
+    }
+
+    // ─── Mock for SAP Tehsil API ───
+    private class SAPTehsilMock implements HttpCalloutMock {
+        private Boolean fail;
+        SAPTehsilMock(Boolean fail) { this.fail = fail; }
+        public HttpResponse respond(HttpRequest req) {
+            HttpResponse res = new HttpResponse();
+            res.setHeader('Content-Type', 'application/json');
+            if (fail) {
+                res.setStatusCode(500);
+                res.setBody('{"error":"Internal Server Error"}');
+            } else {
+                res.setStatusCode(200);
+                res.setBody('{"status":"True","message":"Data Fetched Successfully","response":[' +
+                    '{"mandt":"900","tehsil":10097,"pincode":"335501","land1":"IN","regio":"34",' +
+                    '"district":"3425","tehsilText":"BHADRA","block":"","grd":"D",' +
+                    '"latitude":"29.09","longitude":"75.18"},' +
+                    '{"mandt":"900","tehsil":10098,"pincode":"335063","land1":"IN","regio":"34",' +
+                    '"district":"3425","tehsilText":"HANUMANGARH","block":"","grd":"C",' +
+                    '"latitude":"29.83","longitude":"74.44"}' +
+                ']}');
+            }
+            return res;
+        }
+    }
+
+    @isTest
+    static void testGetTehsilsFromSAPSuccess() {
+        District__c district = [SELECT Id FROM District__c LIMIT 1];
+        Test.setMock(HttpCalloutMock.class, new SAPTehsilMock(false));
+        Test.startTest();
+        List<Map<String, String>> result = TravelExpenseController.getTehsilsFromSAP(district.Id);
+        Test.stopTest();
+        System.assertEquals(2, result.size());
+        System.assertEquals('10097', result[0].get('tehsil'));
+        System.assertEquals('BHADRA', result[0].get('tehsilText'));
+        System.assertEquals('D', result[0].get('grd'));
+        System.assertEquals('335501', result[0].get('pincode'));
+    }
+
+    @isTest
+    static void testGetTehsilsFromSAPFail() {
+        District__c district = [SELECT Id FROM District__c LIMIT 1];
+        Test.setMock(HttpCalloutMock.class, new SAPTehsilMock(true));
+        Test.startTest();
+        try {
+            TravelExpenseController.getTehsilsFromSAP(district.Id);
+            System.assert(false, 'Should have thrown exception');
+        } catch (AuraHandledException e) {
+            System.assertNotEquals(null, e.getMessage());
+        }
+        Test.stopTest();
     }
 
     @isTest

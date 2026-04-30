@@ -188,6 +188,7 @@ public with sharing class TravelExpenseController {
             SELECT Id, Name, State_Code__c
             FROM State__c
             WHERE Country__c = :countryId
+            AND CreatedBy.Name != 'PNO Integration'
             ORDER BY Name ASC
         ];
     }
@@ -213,6 +214,63 @@ public with sharing class TravelExpenseController {
             WHERE District__c = :districtId
             ORDER BY Name ASC
         ];
+    }
+
+    // ─── Get Tehsils from SAP by District ───
+    @AuraEnabled
+    public static List<Map<String, String>> getTehsilsFromSAP(String districtId) {
+        try {
+            District__c dist = [
+                SELECT Id, District_Code__c, State__r.Region_State__c
+                FROM District__c
+                WHERE Id = :districtId
+                LIMIT 1
+            ];
+            String stateCode    = dist.State__r.Region_State__c;
+            String districtCode = dist.District_Code__c.substringAfterLast('-');
+
+            String sapEndpoint = 'https://spprdsrvr1.shaktipumps.com:8423/sap/bc/bsp/sap/zsf_apis/tehsil_details.htm';
+            System.debug('SAP Tehsil URL: ' + sapEndpoint);
+            System.debug('stateCode: ' + stateCode + ' | districtCode: ' + districtCode);
+
+            HttpRequest req = new HttpRequest();
+            req.setEndpoint(sapEndpoint);
+            req.setMethod('POST');
+            req.setHeader('Content-Type', 'application/json');
+            req.setHeader('Cookie', 'sap-appcontext=c2FwLXNlc3Npb25pZD1TSUQlM2FBTk9OJTNhc3BwcmRzcnZyMV9TNFBfMDAlM2FZRzBOSFVySENlbmg5dTZ4LVJzREIyXzNuOHQ2OExpQk1BZGc0QVhDLUFUVA%3d%3d; sap-usercontext=sap-client=900');
+            req.setTimeout(30000);
+            req.setBody('[{"state":"' + stateCode + '","city":"' + districtCode + '"}]');
+            
+            HttpResponse res = new Http().send(req);
+            System.debug('SAP Response Code: ' + res.getStatusCode());
+            System.debug('SAP Response Body: ' + res.getBody());
+            if (res.getStatusCode() != 200) {
+                throw new AuraHandledException('SAP API failed (' + res.getStatusCode() + '): ' + res.getBody());
+            }
+
+            Map<String, Object> body = (Map<String, Object>) JSON.deserializeUntyped(res.getBody());
+            List<Object> records = (List<Object>) body.get('response');
+
+            List<Map<String, String>> result = new List<Map<String, String>>();
+            if (records != null) {
+                for (Object obj : records) {
+                    Map<String, Object> rec = (Map<String, Object>) obj;
+                    result.add(new Map<String, String>{
+                        'tehsil'     => String.valueOf(rec.get('tehsil')),
+                        'tehsilText' => String.valueOf(rec.get('tehsilText')),
+                        'grd'        => String.valueOf(rec.get('grd')),
+                        'pincode'    => String.valueOf(rec.get('pincode')),
+                        'regio'      => String.valueOf(rec.get('regio')),
+                        'district'   => String.valueOf(rec.get('district'))
+                    });
+                }
+            }
+            return result;
+        } catch (AuraHandledException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new AuraHandledException('getTehsilsFromSAP error: ' + e.getMessage());
+        }
     }
 
     // ─── Get bill attachment counts for all lines of an expense ───
