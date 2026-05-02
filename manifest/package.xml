@@ -4,9 +4,10 @@
 	<!-- Apex Classes -->
 	<types>
 		
+		<members>OCRController</members>
+		<members>OCRControllerTest</members>
 		<members>TravelExpenseController</members>
 		<members>TravelExpenseControllerTest</members>
-		
 		<name>ApexClass</name>
 	</types>
 

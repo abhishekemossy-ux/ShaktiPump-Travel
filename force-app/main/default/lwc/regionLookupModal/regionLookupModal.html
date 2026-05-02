@@ -9,6 +9,14 @@
                     <button type="button" class="modal-close-btn" onclick={handleClose} title="Close">&#x2715;</button>
                 </div>
 
+                <!-- Current Selection Banner (for existing lines without stateId) -->
+                <template if:true={showCurrentBanner}>
+                    <div class="current-banner">
+                        <lightning-icon icon-name="utility:info" size="x-small"></lightning-icon>
+                        <span>Current: <strong>{currentBannerText}</strong> — Select below to change</span>
+                    </div>
+                </template>
+
                 <!-- 3 Filters: State + District + Tehsil -->
                 <div class="modal-filters">
                     <div class="filter-group">
@@ -16,7 +24,7 @@
                         <select class="filter-select" onchange={handleStateChange}>
                             <option value="">-- Select State --</option>
                             <template for:each={stateOptions} for:item="opt">
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                <option key={opt.value} value={opt.value} selected={opt.isSelected}>{opt.label}</option>
                             </template>
                         </select>
                     </div>
@@ -25,7 +33,7 @@
                         <select class="filter-select" onchange={handleDistrictChange}>
                             <option value="">-- Select District --</option>
                             <template for:each={districtOptions} for:item="opt">
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                <option key={opt.value} value={opt.value} selected={opt.isSelected}>{opt.label}</option>
                             </template>
                         </select>
                     </div>
@@ -41,7 +49,7 @@
                             <select class="filter-select" onchange={handleTehsilChange}>
                                 <option value="">-- Select Tehsil --</option>
                                 <template for:each={tehsilOptions} for:item="opt">
-                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                    <option key={opt.value} value={opt.value} selected={opt.isSelected}>{opt.label}</option>
                                 </template>
                             </select>
                         </template>

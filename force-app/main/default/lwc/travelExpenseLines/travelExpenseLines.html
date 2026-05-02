@@ -441,6 +441,25 @@
         </div>
     </template>
 
+    <!-- SAP Limit Warning Modal -->
+    <template if:true={isLimitWarningOpen}>
+        <div class="add-modal-overlay">
+            <div class="add-modal-container delete-confirm-container">
+                <div class="add-modal-header" style="background:#e8a201;">
+                    <lightning-icon icon-name="utility:warning" size="small" variant="inverse"></lightning-icon>
+                    <span>&nbsp;Amount Exceeds Limit</span>
+                </div>
+                <div class="add-modal-body">
+                    <p style="font-size:13px;color:#333;margin:0">{limitWarningMessage}</p>
+                </div>
+                <div class="add-modal-footer">
+                    <button type="button" class="footer-btn footer-btn-cancel" onclick={handleLimitWarningCancel}>Cancel</button>
+                    <button type="button" class="footer-btn footer-btn-save" style="background:#e8a201;" onclick={handleLimitWarningProceed}>Save Anyway</button>
+                </div>
+            </div>
+        </div>
+    </template>
+
     <!-- Delete Confirmation Modal -->
     <template if:true={isDeleteConfirmOpen}>
         <div class="add-modal-overlay">
@@ -463,6 +482,11 @@
     <c-region-lookup-modal
         is-open={isModalOpen}
         country-id={countryId}
+        selected-state-id={currentStateId}
+        selected-district-id={currentDistrictId}
+        selected-region-code={currentRegionCode}
+        selected-town-name={currentTownName}
+        selected-grade={currentGrade}
         onregionselected={handleRegionSelected}
         onclose={handleModalClose}>
     </c-region-lookup-modal>
@@ -472,7 +496,7 @@
         <div class="exp-picker-overlay" onclick={handleQuickCapturePickerClose}>
             <div class="exp-picker-box" onclick={stopPropagation}>
                 <div class="exp-picker-header">
-                    <span>Select Expense Type</span>
+                    <span>Select Category</span>
                     <button type="button" class="modal-close-btn" onclick={handleQuickCapturePickerClose} title="Close">&#x2715;</button>
                 </div>
                 <div class="exp-picker-grid">
@@ -496,6 +520,26 @@
                         <lightning-icon icon-name="utility:list" size="small"></lightning-icon>
                         <span>Others</span>
                     </button>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Quick Capture Expense Sub-Picker (filtered by category) -->
+    <template if:true={isExpenseSubPickerOpen}>
+        <div class="exp-picker-overlay" onclick={handleExpenseSubPickerClose}>
+            <div class="exp-picker-box exp-picker-box-wide" onclick={stopPropagation}>
+                <div class="exp-picker-header">
+                    <span>Select Expense Type</span>
+                    <button type="button" class="modal-close-btn" onclick={handleExpenseSubPickerClose} title="Close">&#x2715;</button>
+                </div>
+                <div class="exp-sub-picker-list">
+                    <template for:each={filteredExpenseTypeOptions} for:item="opt">
+                        <button key={opt.value} type="button" class="exp-sub-item"
+                            data-value={opt.value} onclick={handleExpenseSubPickerSelect}>
+                            {opt.value}
+                        </button>
+                    </template>
                 </div>
             </div>
         </div>

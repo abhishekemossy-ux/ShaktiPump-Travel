@@ -497,12 +497,37 @@ td {
     overscroll-behavior: contain;
 }
 
-.exp-picker-box {
-    background: #fff;
-    border-radius: 8px;
-    width: 300px;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.25);
-    overflow: hidden;
+.exp-picker-box-wide {
+    width: 340px;
+}
+
+.exp-sub-picker-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 8px;
+    gap: 4px;
+}
+
+.exp-sub-item {
+    text-align: left;
+    padding: 10px 12px;
+    border: 1px solid #e0e0e0;
+    border-radius: 6px;
+    background: #f8f8f8;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    color: #333;
+    font-family: 'Salesforce Sans', Arial, sans-serif;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.exp-sub-item:hover {
+    background: #e8f4fd;
+    border-color: #0070d2;
+    color: #0070d2;
 }
 
 .exp-picker-header {
@@ -558,6 +583,29 @@ td {
     background: #e8f4fd;
     border-color: #0070d2;
     color: #0070d2;
+}
+
+.exp-tile-active {
+    background: #e8f4fd;
+    border-color: #0070d2;
+    color: #0070d2;
+}
+
+/* ─── Tile Row inside modal ─── */
+.tile-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.tile-row .exp-tile {
+    flex: 1;
+    min-width: 70px;
+    padding: 8px 6px;
+}
+
+.field-group-full {
+    grid-column: 1 / -1;
 }
 
 /* ─── Edit Modal Bill / Attachment List ─── */
@@ -647,4 +695,46 @@ td {
     .add-modal-grid { grid-template-columns: 1fr; }
     .modal-select,
     .modal-input { height: 40px; font-size: 16px; }
+}
+
+/* ─── Expense Picker Box (missing base) ─── */
+.exp-picker-box {
+    background: #fff;
+    border-radius: 8px;
+    width: 300px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.25);
+    overflow: hidden;
+}
+
+.exp-picker-box-wide {
+    width: 340px;
+}
+
+.exp-sub-picker-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 8px;
+    gap: 4px;
+}
+
+.exp-sub-item {
+    text-align: left;
+    padding: 10px 12px;
+    border: 1px solid #e0e0e0;
+    border-radius: 6px;
+    background: #f8f8f8;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    color: #333;
+    font-family: 'Salesforce Sans', Arial, sans-serif;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.exp-sub-item:hover {
+    background: #e8f4fd;
+    border-color: #0070d2;
+    color: #0070d2;
 }

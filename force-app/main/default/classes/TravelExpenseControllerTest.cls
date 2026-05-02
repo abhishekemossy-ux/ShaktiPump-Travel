@@ -114,6 +114,27 @@ public class TravelExpenseControllerTest {
         }
     }
 
+    // ─── Mock for SAP Expense Limit API ───
+    private class SAPLimitMock implements HttpCalloutMock {
+        private String scenario;
+        SAPLimitMock(String scenario) { this.scenario = scenario; }
+        public HttpResponse respond(HttpRequest req) {
+            HttpResponse res = new HttpResponse();
+            res.setHeader('Content-Type', 'application/json');
+            if (scenario == 'success') {
+                res.setStatusCode(200);
+                res.setBody('{"status":"True","message":"Limit fetched successfully","response":"2300.00"}');
+            } else if (scenario == 'false_status') {
+                res.setStatusCode(200);
+                res.setBody('{"status":"False","message":"No data","response":""}');
+            } else {
+                res.setStatusCode(500);
+                res.setBody('{"error":"Server Error"}');
+            }
+            return res;
+        }
+    }
+
     @isTest
     static void testGetTehsilsFromSAPSuccess() {
         District__c district = [SELECT Id FROM District__c LIMIT 1];
@@ -196,18 +217,23 @@ public class TravelExpenseControllerTest {
     @isTest
     static void testSaveExpenseLine() {
         Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        State__c state = [SELECT Id FROM State__c LIMIT 1];
+        District__c district = [SELECT Id FROM District__c LIMIT 1];
         Travel_Expense__c exp = createExpense(country.Id);
         Test.startTest();
         String lineId = TravelExpenseController.saveExpenseLine(
             exp.Id, 'EXP-001', 'Travel', 500, 'Indian Rupee',
             'G1 - GST IGST 18%', '10356',
             Date.newInstance(2026, 4, 1), Date.newInstance(2026, 4, 5),
-            'Test description', 'Indore', '27AAPFU0939F1ZV'
+            'Test description', 'Indore', '27AAPFU0939F1ZV',
+            'INDORE', 'A', state.Id, district.Id
         );
         Test.stopTest();
         System.assertNotEquals(null, lineId);
-        Travel_Expense_Line__c line = [SELECT Amount__c FROM Travel_Expense_Line__c WHERE Id = :lineId];
+        Travel_Expense_Line__c line = [SELECT Amount__c, Town_Name__c, Grade__c FROM Travel_Expense_Line__c WHERE Id = :lineId];
         System.assertEquals(500, line.Amount__c);
+        System.assertEquals('INDORE', line.Town_Name__c);
+        System.assertEquals('A', line.Grade__c);
     }
 
     @isTest
@@ -217,7 +243,8 @@ public class TravelExpenseControllerTest {
             TravelExpenseController.saveExpenseLine(
                 'invalidId', 'EXP', 'Travel', 500, 'Indian Rupee',
                 null, null, Date.newInstance(2026, 4, 1),
-                Date.newInstance(2026, 4, 5), null, null, null
+                Date.newInstance(2026, 4, 5), null, null, null,
+                null, null, null, null
             );
             System.assert(false, 'Should have thrown');
         } catch (AuraHandledException e) {
@@ -229,6 +256,8 @@ public class TravelExpenseControllerTest {
     @isTest
     static void testUpdateExpenseLine() {
         Country__c country = [SELECT Id FROM Country__c LIMIT 1];
+        State__c state = [SELECT Id FROM State__c LIMIT 1];
+        District__c district = [SELECT Id FROM District__c LIMIT 1];
         Travel_Expense__c exp = createExpense(country.Id);
         Travel_Expense_Line__c line = createLine(exp.Id);
         Test.startTest();
@@ -236,12 +265,14 @@ public class TravelExpenseControllerTest {
             line.Id, 'Flight', 1000, 'Indian Rupee',
             'G1 - GST IGST 18%', null,
             Date.newInstance(2026, 4, 1), Date.newInstance(2026, 4, 5),
-            'Updated desc', 'Mumbai', null
+            'Updated desc', 'Mumbai', null,
+            'MUMBAI', 'B', state.Id, district.Id
         );
         Test.stopTest();
-        Travel_Expense_Line__c updated = [SELECT Amount__c, Expense_Type__c FROM Travel_Expense_Line__c WHERE Id = :line.Id];
+        Travel_Expense_Line__c updated = [SELECT Amount__c, Expense_Type__c, Town_Name__c FROM Travel_Expense_Line__c WHERE Id = :line.Id];
         System.assertEquals(1000, updated.Amount__c);
         System.assertEquals('Flight', updated.Expense_Type__c);
+        System.assertEquals('MUMBAI', updated.Town_Name__c);
     }
 
     @isTest
@@ -398,5 +429,48 @@ public class TravelExpenseControllerTest {
             System.assertNotEquals(null, e.getMessage());
         }
         Test.stopTest();
+    }
+
+    @isTest
+    static void testCheckExpenseLimitSuccess() {
+        Test.setMock(HttpCalloutMock.class, new SAPLimitMock('success'));
+        Test.startTest();
+        String limitResult = TravelExpenseController.checkExpenseLimit(
+            '2026-04-10', '2026-04-12', '1002 - Dearness Allowance', '11779'
+        );
+        Test.stopTest();
+        System.assertEquals('2300.00', limitResult);
+    }
+
+    @isTest
+    static void testCheckExpenseLimitFalseStatus() {
+        Test.setMock(HttpCalloutMock.class, new SAPLimitMock('false_status'));
+        Test.startTest();
+        String limitResult = TravelExpenseController.checkExpenseLimit(
+            '2026-04-10', '2026-04-12', '1002 - Dearness Allowance', '11779'
+        );
+        Test.stopTest();
+        System.assertEquals(null, limitResult);
+    }
+
+    @isTest
+    static void testCheckExpenseLimitNoTehsil() {
+        Test.startTest();
+        String limitResult = TravelExpenseController.checkExpenseLimit(
+            '2026-04-10', '2026-04-12', '1002 - Dearness Allowance', null
+        );
+        Test.stopTest();
+        System.assertEquals(null, limitResult);
+    }
+
+    @isTest
+    static void testCheckExpenseLimitApiFail() {
+        Test.setMock(HttpCalloutMock.class, new SAPLimitMock('fail'));
+        Test.startTest();
+        String limitResult = TravelExpenseController.checkExpenseLimit(
+            '2026-04-10', '2026-04-12', '1002 - Dearness Allowance', '11779'
+        );
+        Test.stopTest();
+        System.assertEquals(null, limitResult);
     }
 }

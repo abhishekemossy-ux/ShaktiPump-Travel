@@ -176,7 +176,6 @@ public static Map<String, String> pollDigitizationResult(String documentId, Stri
     new Map<String,Object>{ 'id' => 'vendor_gstin',    'question' => '15-character GSTIN of seller. Return alphanumeric code only.' },
     new Map<String,Object>{ 'id' => 'tax_rate',        'question' => 'GST percentage number only. Look for IGST, CGST, SGST.' },
     new Map<String,Object>{ 'id' => 'currency',        'question' => 'Currency used. Return INR or USD only.' },
-    new Map<String,Object>{ 'id' => 'vendor_name',     'question' => 'Seller or vendor name.' },
     new Map<String,Object>{ 'id' => 'billing_address', 'question' => 'Buyer full address with city, state, pincode.' },
     new Map<String,Object>{ 'id' => 'description',     'question' => 'Main items or services in one line. E.g. Hotel stay 2 nights, Flight Mumbai to Delhi.' }
 }
@@ -214,8 +213,7 @@ public static Map<String, String> extractFields(String documentId, String docume
     private static Map<String, String> parseExtractionResult(String responseBody, String rawDocumentText) {
         Map<String, String> result = new Map<String, String>{
             'amount' => '', 'date' => '', 'toDate' => '', 'gstin' => '', 'taxCode' => '',
-            'currency' => '', 'description' => '', 'location' => '',
-            'expenseType' => '', 'regionCode' => ''
+            'currency' => '', 'description' => '', 'location' => ''
         };
         try {
             if (!String.isBlank(rawDocumentText)) {
@@ -257,20 +255,9 @@ public static Map<String, String> extractFields(String documentId, String docume
             if (extracted.containsKey('vendor_gstin'))    result.put('gstin',   extracted.get('vendor_gstin').replaceAll('[^A-Z0-9a-z]', '').toUpperCase());
             if (extracted.containsKey('tax_rate'))        { String tc = mapTaxCode(extracted.get('tax_rate')); if (!String.isBlank(tc)) result.put('taxCode', tc); }
             if (extracted.containsKey('currency'))        result.put('currency', mapCurrency(extracted.get('currency')));
-            if (extracted.containsKey('billing_address')) {
-                result.put('location', extracted.get('billing_address'));
-                String p = mapRegionFromPincode(extracted.get('billing_address'));
-                if (!String.isBlank(p)) result.put('regionCode', p);
-            } else if (extracted.containsKey('vendor_address')) {
-                result.put('location', extracted.get('vendor_address'));
-                String p = mapRegionFromPincode(extracted.get('vendor_address'));
-                if (!String.isBlank(p)) result.put('regionCode', p);
-            }
+            if (extracted.containsKey('billing_address')) result.put('location', extracted.get('billing_address'));
             if (extracted.containsKey('description')) {
                 String descVal = extracted.get('description');
-                result.put('description', descVal.length() > 255 ? descVal.left(255) : descVal);
-            } else if (extracted.containsKey('vendor_name')) {
-                String descVal = 'Bill from ' + extracted.get('vendor_name');
                 result.put('description', descVal.length() > 255 ? descVal.left(255) : descVal);
             }
 
@@ -321,7 +308,7 @@ public static Map<String, String> extractFields(String documentId, String docume
     }
 
     @AuraEnabled
-public static Map<String, String> getToken() {
+    public static Map<String, String> getToken() {
     try {
         OCR_Config__mdt config = getConfig();
         HttpRequest req = new HttpRequest();
@@ -357,6 +344,65 @@ public static Map<String, String> getToken() {
     }
 }
 
+    // ── Get or Refresh Token (uses Custom Setting cache) ──
+    @AuraEnabled
+    public static String getOrRefreshToken() {
+        try {
+            UiPath_Token__c setting = UiPath_Token__c.getInstance();
+            if (setting != null &&
+                !String.isBlank(setting.Token__c) &&
+                setting.Token_Expiry__c != null &&
+                setting.Token_Expiry__c > DateTime.now().addMinutes(2)) {
+                System.debug('Using cached UiPath token from Custom Setting');
+                String cached = (setting.Token__c       != null ? setting.Token__c       : '') +
+                                (setting.Token_Part_2__c != null ? setting.Token_Part_2__c : '') +
+                                (setting.Token_Part_3__c != null ? setting.Token_Part_3__c : '') +
+                                (setting.Token_Part_4__c != null ? setting.Token_Part_4__c : '');
+                return cached;
+            }
+
+            System.debug('Fetching new UiPath token');
+            OCR_Config__mdt config = getConfig();
+            HttpRequest req = new HttpRequest();
+            req.setEndpoint(config.Token_URL__c);
+            req.setMethod('POST');
+            req.setHeader('Content-Type', 'application/x-www-form-urlencoded');
+            req.setBody(
+                'grant_type=client_credentials' +
+                '&client_id='     + EncodingUtil.urlEncode(config.App_Id__c,     'UTF-8') +
+                '&client_secret=' + EncodingUtil.urlEncode(config.App_Secret__c, 'UTF-8') +
+                '&scope=Du.Digitization.Api%20Du.Extraction.Api'
+            );
+            req.setTimeout(30000);
+            HttpResponse res = new Http().send(req);
+            if (res.getStatusCode() != 200) {
+                throw new AuraHandledException('Token failed (' + res.getStatusCode() + '): ' + res.getBody());
+            }
+
+            Map<String,Object> body     = (Map<String,Object>) JSON.deserializeUntyped(res.getBody());
+            String             newToken = (String) body.get('access_token');
+            Integer            expSecs  = body.get('expires_in') != null ? Integer.valueOf(String.valueOf(body.get('expires_in'))) : 3600;
+            DateTime           expiry   = DateTime.now().addSeconds(expSecs);
+
+            // Split token into 255-char chunks
+            if (setting == null) setting = new UiPath_Token__c();
+            setting.Token__c        = newToken.length() > 255  ? newToken.substring(0,   255) : newToken;
+            setting.Token_Part_2__c = newToken.length() > 255  ? (newToken.length() > 510  ? newToken.substring(255, 510)  : newToken.substring(255))  : '';
+            setting.Token_Part_3__c = newToken.length() > 510  ? (newToken.length() > 765  ? newToken.substring(510, 765)  : newToken.substring(510))  : '';
+            setting.Token_Part_4__c = newToken.length() > 765  ? (newToken.length() > 1020 ? newToken.substring(765, 1020) : newToken.substring(765))  : '';
+            setting.Token_Expiry__c = expiry;
+            upsert setting;
+
+            System.debug('New UiPath token saved, expires: ' + expiry);
+            return newToken;
+
+        } catch (AuraHandledException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new AuraHandledException('getOrRefreshToken error: ' + e.getMessage());
+        }
+    }
+
     // ── Currency Mapping ──
     private static String mapCurrency(String uipathValue) {
         if (String.isBlank(uipathValue)) return 'Indian Rupee';
@@ -386,12 +432,4 @@ public static Map<String, String> getToken() {
         return '';
     }
 
-    // ── Region from Pincode ──
-    private static String mapRegionFromPincode(String uipathValue) {
-        if (String.isBlank(uipathValue)) return '';
-        Pattern p = Pattern.compile('\\b[1-9][0-9]{5}\\b');
-        Matcher m = p.matcher(uipathValue);
-        if (m.find()) return m.group();
-        return '';
-    }
 }

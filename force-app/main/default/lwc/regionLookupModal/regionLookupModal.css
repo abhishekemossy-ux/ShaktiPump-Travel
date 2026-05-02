@@ -174,3 +174,25 @@
     .location-table { font-size: 11px; }
     .location-table th, .location-table td { padding: 8px 6px; }
 }
+
+.tehsil-loading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #0070d2;
+    padding: 4px 0;
+}
+
+.current-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #e8f4fd;
+    border: 1px solid #1b96ff;
+    border-radius: 4px;
+    padding: 8px 12px;
+    margin: 12px 16px 0;
+    font-size: 12px;
+    color: #0070d2;
+}

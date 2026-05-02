@@ -247,4 +247,63 @@ public class OCRControllerTest {
         Test.stopTest();
     }
 
+    // ─── Test getOrRefreshToken ─── fresh fetch ───
+    @isTest
+    static void testGetOrRefreshTokenFreshFetch() {
+        Test.setMock(HttpCalloutMock.class, new OCRMock('success'));
+        Test.startTest();
+        String token = OCRController.getOrRefreshToken();
+        Test.stopTest();
+        System.assertEquals('test_token_abc123', token);
+    }
+
+    // ─── Test getOrRefreshToken ─── uses cached token ───
+    @isTest
+    static void testGetOrRefreshTokenCached() {
+        // Pre-populate Custom Setting with valid token
+        UiPath_Token__c setting = new UiPath_Token__c();
+        setting.Token__c         = 'cached_token_part1';
+        setting.Token_Part_2__c  = '_part2';
+        setting.Token_Part_3__c  = '';
+        setting.Token_Part_4__c  = '';
+        setting.Token_Expiry__c  = DateTime.now().addHours(1);
+        upsert setting;
+        Test.startTest();
+        String token = OCRController.getOrRefreshToken();
+        Test.stopTest();
+        System.assertEquals('cached_token_part1_part2', token);
+    }
+
+    // ─── Test getOrRefreshToken ─── token expired ───
+    @isTest
+    static void testGetOrRefreshTokenExpired() {
+        Test.setMock(HttpCalloutMock.class, new OCRMock('success'));
+        // Pre-populate with expired token
+        UiPath_Token__c setting = new UiPath_Token__c();
+        setting.Token__c         = 'old_token';
+        setting.Token_Part_2__c  = '';
+        setting.Token_Part_3__c  = '';
+        setting.Token_Part_4__c  = '';
+        setting.Token_Expiry__c  = DateTime.now().addMinutes(-10);
+        upsert setting;
+        Test.startTest();
+        String token = OCRController.getOrRefreshToken();
+        Test.stopTest();
+        System.assertEquals('test_token_abc123', token);
+    }
+
+    // ─── Test getOrRefreshToken ─── API fail ───
+    @isTest
+    static void testGetOrRefreshTokenFail() {
+        Test.setMock(HttpCalloutMock.class, new OCRMock('token_fail'));
+        Test.startTest();
+        try {
+            OCRController.getOrRefreshToken();
+            System.assert(false, 'Should have thrown');
+        } catch (AuraHandledException e) {
+            System.assertNotEquals(null, e.getMessage());
+        }
+        Test.stopTest();
+    }
+
 }

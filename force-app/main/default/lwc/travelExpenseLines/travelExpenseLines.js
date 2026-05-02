@@ -12,7 +12,9 @@ import deleteExpenseLine from '@salesforce/apex/TravelExpenseController.deleteEx
 import getBillCounts from '@salesforce/apex/TravelExpenseController.getBillCounts';
 import getAttachments from '@salesforce/apex/TravelExpenseController.getAttachments';
 import deleteAttachment from '@salesforce/apex/TravelExpenseController.deleteAttachment';
+import checkExpenseLimit from '@salesforce/apex/TravelExpenseController.checkExpenseLimit';
 import getToken from '@salesforce/apex/OCRController.getToken';
+import getOrRefreshToken from '@salesforce/apex/OCRController.getOrRefreshToken';
 import digitizeDocument from '@salesforce/apex/OCRController.digitizeDocument';
 import pollDigitizationResult from '@salesforce/apex/OCRController.pollDigitizationResult';
 import extractFields from '@salesforce/apex/OCRController.extractFields';
@@ -21,7 +23,11 @@ import JSPDF from '@salesforce/resourceUrl/jspdf';
 export default class TravelExpenseLines extends LightningElement {
 
     @track isExpensePickerOpen = false;
+    @track isExpenseSubPickerOpen = false;
     @track isDeleteConfirmOpen = false;
+    @track isLimitWarningOpen = false;
+    @track limitWarningMessage = '';
+    _pendingSaveAction = null;
     @track pendingDeleteSNo = null;
     @track editAttachments = [];   // list of {id, title, ext} for edit modal
     @track isLoadingAttachments = false;
@@ -59,6 +65,14 @@ export default class TravelExpenseLines extends LightningElement {
         const current = this.editLine ? this.editLine.expenseType : (this.newLine ? this.newLine.expenseType : '');
         return this.expenseTypeOptions.map(o => ({ ...o, isSelected: o.value === current }));
     }
+
+    get filteredExpenseTypeOptions() {
+        const tile = this._pendingCaptureTile;
+        if (!tile) return [];
+        return this.expenseTypeOptions.filter(o =>
+            this._tileCodeMap[tile] && this._tileCodeMap[tile].some(code => o.value.startsWith(code))
+        );
+    }
     get currencyOptionsWithSelected() {
         const current = this.editLine ? this.editLine.currency : (this.newLine ? this.newLine.currency : '');
         return this.currencyOptions.map(o => ({ ...o, isSelected: o.value === current }));
@@ -83,6 +97,14 @@ export default class TravelExpenseLines extends LightningElement {
         loadScript(this, JSPDF)
             .then(() => { this.jsPdfLoading = false; })
             .catch(e => { this.jsPdfLoading = false; console.error('jsPDF load failed', e); });
+        // Pre-warm UiPath token in background
+        getOrRefreshToken()
+            .then(token => {
+                this._cachedToken  = token;
+                this._tokenExpiry  = Date.now() + (55 * 60 * 1000); // 55 min safe window
+                console.log('UiPath token pre-warmed');
+            })
+            .catch(() => { console.log('Token pre-warm failed, will retry on use'); });
     }
 
     disconnectedCallback() {
@@ -109,7 +131,8 @@ export default class TravelExpenseLines extends LightningElement {
             expenseType: '', amount: null, currency: '', taxCode: '',
             regionCode: '', townName: '', grade: '', gradeClass: '',
             fromDate: null, toDate: null, description: '', location: '',
-            gstinNo: '', billFiles: [], billBase64: null, billContentType: null
+            gstinNo: '', billFiles: [], billBase64: null, billContentType: null,
+            selectedTile: '', stateId: '', districtId: ''
         };
     }
 
@@ -132,9 +155,11 @@ export default class TravelExpenseLines extends LightningElement {
             currency:         l.Currency__c || '',
             taxCode:          l.Tax_Code__c || '',
             regionCode:       l.Region_Code__c || '',
-            townName:         '',
-            grade:            '',
-            gradeClass:       '',
+            townName:         l.Town_Name__c || '',
+            grade:            l.Grade__c || '',
+            gradeClass:       this.getGradeClass(l.Grade__c || ''),
+            stateId:          l.State_Id__c || '',
+            districtId:       l.District_Id__c || '',
             fromDate:         l.From_Date__c || '',
             toDate:           l.To_Date__c || '',
             description:      l.Description__c || '',
@@ -171,6 +196,32 @@ export default class TravelExpenseLines extends LightningElement {
     _cachedToken = null;
     _tokenExpiry = null;
     _regionLookupFor = 'add';
+    _pendingCaptureTile = null;
+
+    _tileCodeMap = {
+        'Stay':   ['1000', '1012', '2000', '2012', '3000', '3012'],
+        'Travel': ['1001', '1008', '1009', '1010', '1011', '2001', '2008', '2009', '2010', '2011', '3001', '3008', '3009', '3011'],
+        'Flight': ['1007', '2007', '3007'],
+        'Food':   ['1002', '1006', '2002', '3002'],
+        'Others': ['1003', '1004', '1005', '2003', '2004', '2005', '3003']
+    };
+
+    get tileOptions() {
+        return [
+            { label: 'Travel',  value: 'Travel',  icon: 'utility:routing_offline' },
+            { label: 'Flight',  value: 'Flight',  icon: 'utility:plane' },
+            { label: 'Stay',    value: 'Stay',    icon: 'utility:home' },
+            { label: 'Food',    value: 'Food',    icon: 'utility:food_and_drink' },
+            { label: 'Others',  value: 'Others',  icon: 'utility:list' }
+        ].map(t => ({
+            ...t,
+            tileClass: this._getActiveTile() === t.value ? 'exp-tile exp-tile-active' : 'exp-tile'
+        }));
+    }
+
+    _getActiveTile() {
+        return this.editLine ? this.editLine.selectedTile : (this.newLine ? this.newLine.selectedTile : '');
+    }
 
     lockScroll() {
         if (this._lockTimer) clearTimeout(this._lockTimer);
@@ -220,10 +271,31 @@ export default class TravelExpenseLines extends LightningElement {
 
     handleQuickCapturePickerSelect(event) {
         const picked = event.currentTarget.dataset.value;
-        this.newLine = { ...this.newLine, expenseType: picked };
+        this._pendingCaptureTile = picked;
         this.isQuickCapturePickerOpen = false;
-        const input = this.template.querySelector('.quick-capture-input');
-        if (input) input.click();
+        this.isExpenseSubPickerOpen = true;
+    }
+
+    handleExpenseSubPickerSelect(event) {
+        const picked = event.currentTarget.dataset.value;
+        this.newLine = { ...this.newLine, expenseType: picked };
+        this.isExpenseSubPickerOpen = false;
+        this._pendingCaptureTile = null;
+        if (this.pendingFileType) {
+            // came from modal attach/capture button
+            const input = this.template.querySelector(`input[data-type="${this.pendingFileType}"]`);
+            if (input) input.click();
+            this.pendingFileType = null;
+        } else {
+            // came from quick capture button
+            const input = this.template.querySelector('.quick-capture-input');
+            if (input) input.click();
+        }
+    }
+
+    handleExpenseSubPickerClose() {
+        this.isExpenseSubPickerOpen = false;
+        this._pendingCaptureTile = null;
     }
 
     handleQuickCaptureFile(event) {
@@ -240,6 +312,30 @@ export default class TravelExpenseLines extends LightningElement {
         this.lockScroll();
         this.runOCR(file);
         event.target.value = '';
+    }
+
+    handleTileSelect(event) {
+        const tile = event.currentTarget.dataset.value;
+        if (this.editLine) {
+            this.editLine = { ...this.editLine, selectedTile: tile, expenseType: '' };
+        } else {
+            this.newLine = { ...this.newLine, selectedTile: tile, expenseType: '' };
+        }
+    }
+
+    async _checkLimit(line) {
+        if (!line.regionCode || !line.expenseType || !line.fromDate || !line.toDate) return null;
+        try {
+            const limit = await checkExpenseLimit({
+                fromDate:    line.fromDate,
+                toDate:      line.toDate,
+                expenseType: line.expenseType,
+                tehsil:      line.regionCode
+            });
+            return limit ? parseFloat(limit) : null;
+        } catch (e) {
+            return null;
+        }
     }
 
     // ─── Add Line ───
@@ -274,6 +370,19 @@ export default class TravelExpenseLines extends LightningElement {
 
     async handleSaveLine() {
         if (!this.validateNewLine()) return;
+        // ─── SAP Limit Check ───
+        const limit = await this._checkLimit(this.newLine);
+        if (limit !== null && parseFloat(this.newLine.amount) > limit) {
+            this.limitWarningMessage = `Amount ₹${this.newLine.amount} exceeds the allowed limit of ₹${limit} for this expense. Do you still want to save?`;
+            this._pendingSaveAction = 'save';
+            this.isLimitWarningOpen = true;
+            return;
+        }
+        await this._doSaveLine();
+    }
+
+    async _doSaveLine() {
+        if (!this.validateNewLine()) return;
         this.isSavingLine = true;
         this.addLineError = '';
         let lineId = null;
@@ -290,7 +399,11 @@ export default class TravelExpenseLines extends LightningElement {
                 toDate:       this.newLine.toDate || null,
                 description:  this.newLine.description || null,
                 location:     this.newLine.location || null,
-                gstinNo:      this.newLine.gstinNo || null
+                gstinNo:      this.newLine.gstinNo || null,
+                townName:     this.newLine.townName || null,
+                grade:        this.newLine.grade || null,
+                stateId:      this.newLine.stateId || null,
+                districtId:   this.newLine.districtId || null
             });
         } catch (error) {
             this.addLineError = this.getFriendlyError(error);
@@ -347,6 +460,9 @@ export default class TravelExpenseLines extends LightningElement {
             hasError:         false,
             sapErrorMessage:  '',
             rowClass:         'line-row',
+            selectedTile:     this.newLine.selectedTile || '',
+            stateId:          this.newLine.stateId || '',
+            districtId:       this.newLine.districtId || '',
             billCount:        (this.newLine.billFiles && this.newLine.billFiles.length && billUploaded) ? this.newLine.billFiles.length : 0
         }];
         this.visibleLines = this.lines.slice(0, this.pageSize);
@@ -369,7 +485,9 @@ export default class TravelExpenseLines extends LightningElement {
             grade: line.grade || '', gradeClass: line.gradeClass || '',
             fromDate: line.fromDate || '', toDate: line.toDate || '',
             description: line.description || '', location: line.location || '',
-            gstinNo: line.gstinNo || '', billCount: line.billCount || 0
+            gstinNo: line.gstinNo || '', billCount: line.billCount || 0,
+            selectedTile: line.selectedTile || '',
+            stateId: line.stateId || '', districtId: line.districtId || ''
         };
         this.editAttachments = [];
         this.addLineError = '';
@@ -452,6 +570,19 @@ export default class TravelExpenseLines extends LightningElement {
 
     async handleUpdateLine() {
         if (!this.validateEditLine()) return;
+        // ─── SAP Limit Check ───
+        const limit = await this._checkLimit(this.editLine);
+        if (limit !== null && parseFloat(this.editLine.amount) > limit) {
+            this.limitWarningMessage = `Amount ₹${this.editLine.amount} exceeds the allowed limit of ₹${limit} for this expense. Do you still want to update?`;
+            this._pendingSaveAction = 'update';
+            this.isLimitWarningOpen = true;
+            return;
+        }
+        await this._doUpdateLine();
+    }
+
+    async _doUpdateLine() {
+        if (!this.validateEditLine()) return;
         this.isSavingLine = true;
         this.addLineError = '';
         try {
@@ -466,7 +597,11 @@ export default class TravelExpenseLines extends LightningElement {
                 toDate:       this.editLine.toDate || null,
                 description:  this.editLine.description || null,
                 location:     this.editLine.location || null,
-                gstinNo:      this.editLine.gstinNo || null
+                gstinNo:      this.editLine.gstinNo || null,
+                townName:     this.editLine.townName || null,
+                grade:        this.editLine.grade || null,
+                stateId:      this.editLine.stateId || null,
+                districtId:   this.editLine.districtId || null
             });
             const expTypeLabel = this.expenseTypeOptions.find(o => o.value === this.editLine.expenseType);
             this.lines = this.lines.map(l => l.sNo === this.editLine.sNo ? {
@@ -480,6 +615,8 @@ export default class TravelExpenseLines extends LightningElement {
                 townName:         this.editLine.townName,
                 grade:            this.editLine.grade,
                 gradeClass:       this.editLine.gradeClass,
+                stateId:          this.editLine.stateId || '',
+                districtId:       this.editLine.districtId || '',
                 fromDate:         this.editLine.fromDate,
                 toDate:           this.editLine.toDate,
                 description:      this.editLine.description,
@@ -494,6 +631,22 @@ export default class TravelExpenseLines extends LightningElement {
             this.addLineError = this.getFriendlyError(error);
         } finally {
             this.isSavingLine = false;
+        }
+    }
+
+    handleLimitWarningCancel() {
+        this.isLimitWarningOpen = false;
+        this._pendingSaveAction = null;
+    }
+
+    async handleLimitWarningProceed() {
+        this.isLimitWarningOpen = false;
+        if (this._pendingSaveAction === 'save') {
+            this._pendingSaveAction = null;
+            await this._doSaveLine();
+        } else if (this._pendingSaveAction === 'update') {
+            this._pendingSaveAction = null;
+            await this._doUpdateLine();
         }
     }
 
@@ -561,16 +714,59 @@ export default class TravelExpenseLines extends LightningElement {
         return true;
     }
 
+    @track _currentStateId = '';
+    @track _currentDistrictId = '';
+    @track _currentRegionCode = '';
+    @track _currentTownName = '';
+    @track _currentGrade = '';
+
     // ─── Region Lookup ───
-    handleModalRegionLookup() { this._regionLookupFor = 'add'; this.isModalOpen = true; }
-    handleEditRegionLookup()  { this._regionLookupFor = 'edit'; this.isModalOpen = true; }
+    handleModalRegionLookup() {
+        this._regionLookupFor   = 'add';
+        this._currentStateId    = this.newLine?.stateId    || '';
+        this._currentDistrictId = this.newLine?.districtId || '';
+        this._currentRegionCode = this.newLine?.regionCode || '';
+        this._currentTownName   = this.newLine?.townName   || '';
+        this._currentGrade      = this.newLine?.grade      || '';
+        const modal = this.template.querySelector('c-region-lookup-modal');
+        if (modal) modal.openWithPreSelection(
+            this._currentStateId,
+            this._currentDistrictId,
+            this._currentRegionCode,
+            this._currentTownName,
+            this._currentGrade
+        );
+    }
+
+    handleEditRegionLookup() {
+        this._regionLookupFor   = 'edit';
+        this._currentStateId    = this.editLine?.stateId    || '';
+        this._currentDistrictId = this.editLine?.districtId || '';
+        this._currentRegionCode = this.editLine?.regionCode || '';
+        this._currentTownName   = this.editLine?.townName   || '';
+        this._currentGrade      = this.editLine?.grade      || '';
+        const modal = this.template.querySelector('c-region-lookup-modal');
+        if (modal) modal.openWithPreSelection(
+            this._currentStateId,
+            this._currentDistrictId,
+            this._currentRegionCode,
+            this._currentTownName,
+            this._currentGrade
+        );
+    }
+
+    get currentStateId()    { return this._currentStateId; }
+    get currentDistrictId() { return this._currentDistrictId; }
+    get currentRegionCode() { return this._currentRegionCode; }
+    get currentTownName()   { return this._currentTownName; }
+    get currentGrade()      { return this._currentGrade; }
 
     handleRegionSelected(event) {
-        const { regionCode, townName, grade } = event.detail;
+        const { regionCode, townName, grade, stateId, districtId } = event.detail;
         if (this._regionLookupFor === 'edit') {
-            this.editLine = { ...this.editLine, regionCode, townName, grade, gradeClass: this.getGradeClass(grade) };
+            this.editLine = { ...this.editLine, regionCode, townName, grade, gradeClass: this.getGradeClass(grade), stateId, districtId };
         } else {
-            this.newLine = { ...this.newLine, regionCode, townName, grade, gradeClass: this.getGradeClass(grade) };
+            this.newLine = { ...this.newLine, regionCode, townName, grade, gradeClass: this.getGradeClass(grade), stateId, districtId };
         }
         this.isModalOpen = false;
     }
@@ -601,10 +797,9 @@ export default class TravelExpenseLines extends LightningElement {
 
     handleExpensePickerSelect(event) {
         const picked = event.currentTarget.dataset.value;
-        this.newLine = { ...this.newLine, expenseType: picked };
+        this._pendingCaptureTile = picked;
         this.isExpensePickerOpen = false;
-        const input = this.template.querySelector(`input[data-type="${this.pendingFileType}"]`);
-        if (input) input.click();
+        this.isExpenseSubPickerOpen = true;
     }
 
     handleExpensePickerClose() {
@@ -809,10 +1004,10 @@ export default class TravelExpenseLines extends LightningElement {
             console.log('Using cached token');
             return this._cachedToken;
         }
-        console.log('Fetching new token');
-        const result = await getToken();
-        this._cachedToken = result.token;
-        this._tokenExpiry = Date.now() + ((parseInt(result.expiresIn) - 60) * 1000);
+        console.log('Fetching token via getOrRefreshToken');
+        const token = await getOrRefreshToken();
+        this._cachedToken = token;
+        this._tokenExpiry = Date.now() + (55 * 60 * 1000);
         return this._cachedToken;
     }
 

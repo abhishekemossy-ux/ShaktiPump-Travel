@@ -68,7 +68,11 @@ public with sharing class TravelExpenseController {
         Date toDate,
         String description,
         String location,
-        String gstinNo
+        String gstinNo,
+        String townName,
+        String grade,
+        String stateId,
+        String districtId
     ) {
         try {
             String lineName = expenseType + ' - ' + String.valueOf(amount.intValue());
@@ -86,7 +90,11 @@ public with sharing class TravelExpenseController {
                 To_Date__c        = toDate,
                 Description__c    = String.isNotBlank(description) ? description : lineName,
                 Location__c       = location,
-                GSTIN_No__c       = gstinNo
+                GSTIN_No__c       = gstinNo,
+                Town_Name__c      = townName,
+                Grade__c          = grade,
+                State_Id__c       = stateId,
+                District_Id__c    = districtId
             );
             insert line;
             return line.Id;
@@ -108,7 +116,11 @@ public with sharing class TravelExpenseController {
         Date toDate,
         String description,
         String location,
-        String gstinNo
+        String gstinNo,
+        String townName,
+        String grade,
+        String stateId,
+        String districtId
     ) {
         try {
             String updatedName = expenseType + ' - ' + String.valueOf(amount.intValue());
@@ -125,7 +137,11 @@ public with sharing class TravelExpenseController {
                 To_Date__c      = toDate,
                 Description__c  = description,
                 Location__c     = location,
-                GSTIN_No__c     = gstinNo
+                GSTIN_No__c     = gstinNo,
+                Town_Name__c    = townName,
+                Grade__c        = grade,
+                State_Id__c     = stateId,
+                District_Id__c  = districtId
             );
         } catch(Exception e) {
             throw new AuraHandledException(e.getMessage());
@@ -273,7 +289,70 @@ public with sharing class TravelExpenseController {
         }
     }
 
-    // ─── Get bill attachment counts for all lines of an expense ───
+    // ─── Check Expense Limit from SAP ───
+    @AuraEnabled
+    public static String checkExpenseLimit(
+        String fromDate,
+        String toDate,
+        String expenseType,
+        String tehsil
+    ) {
+        try {
+            User u = [SELECT EMP_ID__c FROM User WHERE Id = :UserInfo.getUserId() LIMIT 1];
+            System.debug('=== checkExpenseLimit ===');
+            System.debug('EMP_ID__c: ' + u.EMP_ID__c);
+            System.debug('fromDate: ' + fromDate);
+            System.debug('toDate: ' + toDate);
+            System.debug('expenseType raw: ' + expenseType);
+            System.debug('tehsil: ' + tehsil);
+
+            if (String.isBlank(u.EMP_ID__c) || String.isBlank(tehsil)) {
+                System.debug('Skipping limit check — missing EMP_ID or tehsil');
+                return null;
+            }
+
+            String sapCode     = u.EMP_ID__c;
+            String fromDateSAP = fromDate.replace('-', '');
+            String toDateSAP   = toDate.replace('-', '');
+            String expCode     = expenseType.substring(0, 4).trim();
+
+            System.debug('sapCode: ' + sapCode);
+            System.debug('fromDateSAP: ' + fromDateSAP);
+            System.debug('toDateSAP: ' + toDateSAP);
+            System.debug('expCode: ' + expCode);
+
+            String requestBody = '[{"sap_code":"' + sapCode + '","from_date":"' + fromDateSAP + '","to_date":"' + toDateSAP + '","expense_type":"' + expCode + '","tehsil":"' + tehsil + '"}]';
+            System.debug('SAP Request Body: ' + requestBody);
+
+            HttpRequest req = new HttpRequest();
+            req.setEndpoint('https://spprdsrvr1.shaktipumps.com:8423/sap/bc/bsp/sap/zsf_apis/travel_expense_limit.htm');
+            req.setMethod('POST');
+            req.setHeader('Content-Type', 'application/json');
+            req.setHeader('Cookie', 'sap-appcontext=c2FwLXNlc3Npb25pZD1TSUQlM2FBTk9OJTNhc3BwcmRzcnZyMV9TNFBfMDAlM2FZRzBOSFVySENlbmg5dTZ4LVJzREIyXzNuOHQ2OExpQk1BZGc0QVhDLUFUVA%3d%3d; sap-usercontext=sap-client=900');
+            req.setTimeout(30000);
+            req.setBody(requestBody);
+
+            HttpResponse res = new Http().send(req);
+            System.debug('SAP Limit Response Code: ' + res.getStatusCode());
+            System.debug('SAP Limit Response Body: ' + res.getBody());
+
+            if (res.getStatusCode() != 200) return null;
+
+            Map<String, Object> body = (Map<String, Object>) JSON.deserializeUntyped(res.getBody());
+            String status = String.valueOf(body.get('status')).replaceAll('\'', '').trim();
+            System.debug('SAP status: ' + status);
+
+            if (status != 'True') return null;
+
+            String limitVal = String.valueOf(body.get('response')).replaceAll('\'', '').trim();
+            System.debug('SAP limitVal: ' + limitVal);
+            return limitVal.replaceAll('[^0-9.]', '');
+        } catch (Exception e) {
+            System.debug('checkExpenseLimit error: ' + e.getMessage());
+            return null;
+        }
+    }
+
     @AuraEnabled
     public static Map<String, Integer> getBillCounts(String expenseId) {
         Map<String, Integer> counts = new Map<String, Integer>();
@@ -363,6 +442,7 @@ public with sharing class TravelExpenseController {
             SELECT Id, Name, Expense_Type__c, Amount__c, Currency__c,
                    Tax_Code__c, Region_Code__c, From_Date__c, To_Date__c,
                    Description__c, Location__c, GSTIN_No__c,
+                   Town_Name__c, Grade__c, State_Id__c, District_Id__c,
                    Has_Error__c, SAP_Error_Message__c
             FROM Travel_Expense_Line__c
             WHERE Travel_Expense__c = :expenseId
